@@ -1,0 +1,384 @@
+/* Level Up core: pure logic. All money is integer centavos. All dates are Asia/Manila YYYY-MM-DD. */
+(function (g) {
+'use strict';
+const TZ = 'Asia/Manila';
+const dF = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+const tF = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const todayStr = n => dF.format(n || new Date());
+const nowTime = n => tF.format(n || new Date());
+const pD = s => { const a = s.split('-').map(Number); return new Date(Date.UTC(a[0], a[1] - 1, a[2])); };
+const fD = d => d.toISOString().slice(0, 10);
+const addDays = (s, n) => { const d = pD(s); d.setUTCDate(d.getUTCDate() + n); return fD(d); };
+const diffDays = (a, b) => Math.round((pD(b) - pD(a)) / 864e5);
+const dow = s => pD(s).getUTCDay();
+const dim = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const addMonths = (ym, n) => { let [y, m] = ym.split('-').map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + String(m).padStart(2, '0'); };
+const weekStart = s => addDays(s, -((dow(s) + 6) % 7)); // Monday
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function peso(c) {
+  const neg = c < 0; c = Math.abs(Math.round(c));
+  const w = Math.floor(c / 100), f = c % 100;
+  return (neg ? '-' : '') + '₱' + w.toLocaleString('en-US') + (f ? '.' + String(f).padStart(2, '0') : '');
+}
+function parseMoney(s) {
+  const t = String(s == null ? '' : s).replace(/₱|php|,|\s/gi, '');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return NaN;
+  const v = Math.round(parseFloat(t) * 100);
+  return v > 1e11 ? NaN : v;
+}
+
+const INCOME_CATS = ['Allowance', 'Bazaar', 'TikTok live', 'Gifts', 'Extra income', 'Other'];
+const EXPENSE_CATS = ['Transportation', 'Food', 'Coffee', 'Groceries', 'Beauty', 'School', 'Tithes', 'Shopping', 'Subscriptions', 'Miscellaneous'];
+const TAGS = ['essential', 'planned want', 'impulse', 'convenience', 'unexpected'];
+const BLOCK_TYPES = { school: 'School', live: 'TikTok live', bazaar: 'Bazaar', church: 'Church', other: 'Other' };
+const WHEN = { always: 'Always', school: 'When school is on', live: 'When live is on', school_live: 'School and live both on', school_nolive: 'School on, live off', live_noschool: 'Live on, school off' };
+
+function defaultState(today) {
+  const refs = { food: 15000, coffee: 4000, fare: 5000, joy: 12500, marikina: 6500, moto: 15000, allowHi: 50000, allowLo: 40000, work: 50000, bazaarRate: 69500, emergency: 100000 };
+  const items = [];
+  const B = (id, wd, type, title, start, end) => items.push({ id, kind: 'block', type, title, weekdays: wd, start: start || '', end: end || '', enabled: true });
+  const M = (id, wd, flow, title, ref, cat, o) => items.push(Object.assign({ id, kind: 'money', weekdays: wd, flow, title, ref, amount: refs[ref], category: cat, essential: false, when: 'always', tag: '', enabled: true }, o || {}));
+  // Monday
+  B('mon-school', [1], 'school', 'School', '07:00', '17:00');
+  M('mon-allow', [1], 'income', 'Allowance', 'allowHi', 'Allowance', { when: 'school' });
+  M('mon-joy', [1], 'expense', 'JoyRide to school', 'joy', 'Transportation', { when: 'school', essential: true });
+  M('mon-home', [1], 'expense', 'Commute home', 'fare', 'Transportation', { when: 'school', essential: true });
+  // Tuesday
+  B('tue-chores', [2], 'other', 'Assignments, laundry, errands');
+  B('tue-live', [2], 'live', 'TikTok live', '14:00', '18:00');
+  M('tue-work', [2], 'income', 'Live work income', 'work', 'TikTok live', { when: 'live', work: true });
+  M('tue-mk', [2], 'expense', 'Commute to Marikina', 'marikina', 'Transportation', { when: 'live', essential: true });
+  M('tue-moto', [2], 'expense', 'Motorcycle taxi home', 'moto', 'Transportation', { when: 'live', essential: true });
+  // Wednesday + Thursday
+  B('wt-school', [3, 4], 'school', 'School', '07:00', '17:00');
+  M('wt-allow', [3, 4], 'income', 'Allowance', 'allowHi', 'Allowance', { when: 'school' });
+  M('wt-to', [3, 4], 'expense', 'Commute to school', 'fare', 'Transportation', { when: 'school', essential: true });
+  M('wt-home', [3, 4], 'expense', 'Commute home', 'fare', 'Transportation', { when: 'school', essential: true });
+  // Friday
+  B('fri-school', [5], 'school', 'School', '10:00', '12:40');
+  B('fri-live', [5], 'live', 'TikTok live', '14:00', '18:00');
+  M('fri-allow', [5], 'income', 'Allowance', 'allowLo', 'Allowance', { when: 'school' });
+  M('fri-work', [5], 'income', 'Live work income', 'work', 'TikTok live', { when: 'live', work: true });
+  M('fri-to', [5], 'expense', 'Commute to school', 'fare', 'Transportation', { when: 'school', essential: true });
+  M('fri-mk', [5], 'expense', 'School directly to Marikina', 'marikina', 'Transportation', { when: 'school_live', essential: true });
+  M('fri-mk2', [5], 'expense', 'Commute to Marikina', 'marikina', 'Transportation', { when: 'live_noschool', essential: true });
+  M('fri-moto', [5], 'expense', 'Motorcycle taxi home', 'moto', 'Transportation', { when: 'live', essential: true });
+  M('fri-home', [5], 'expense', 'School to home commute', 'fare', 'Transportation', { when: 'school_nolive', essential: true });
+  // Saturday
+  B('sat-school', [6], 'school', 'School', '15:00', '17:00');
+  M('sat-allow', [6], 'income', 'Allowance', 'allowLo', 'Allowance', { when: 'school' });
+  M('sat-to', [6], 'expense', 'Commute to school', 'fare', 'Transportation', { when: 'school', essential: true });
+  M('sat-home', [6], 'expense', 'Commute home', 'fare', 'Transportation', { when: 'school', essential: true });
+  // Sunday
+  B('sun-church', [0], 'church', 'Church');
+  M('sun-moto', [0], 'expense', 'Motorcycle taxi home', 'moto', 'Transportation', { essential: true });
+  M('sun-moto2', [0], 'expense', 'Motorcycle taxi to church (if needed)', 'moto', 'Transportation', { enabled: false });
+  // Daily
+  M('food', [1, 3, 4, 5, 6], 'expense', 'School food', 'food', 'Food', { when: 'school', essential: true });
+  M('coffee', [0, 1, 2, 3, 4, 5, 6], 'expense', 'Homemade coffee', 'coffee', 'Coffee', { tag: 'planned want' });
+  M('emergency', null, 'savings', 'Emergency fund allocation', 'emergency', '', { monthDay: 1, goalId: 'g-emergency', essential: true });
+  return {
+    v: 1, __rev: 0,
+    meta: { start: today, lastBackup: null },
+    settings: {
+      startBalance: 0, fundingDate: '', manualReserve: 0, buffer: 0, autoReserve: true, tithePct: 10, mainGoalId: 'g-iphone',
+      refs, workCats: ['Bazaar', 'TikTok live'], incomeCats: INCOME_CATS.slice(), expenseCats: EXPENSE_CATS.slice(),
+      presets: [
+        { label: 'Commute', amount: 5000, category: 'Transportation' }, { label: 'JoyRide', amount: 12500, category: 'Transportation' },
+        { label: 'Moto taxi', amount: 15000, category: 'Transportation' }, { label: 'Food', amount: 15000, category: 'Food' },
+        { label: 'Coffee', amount: 4000, category: 'Coffee' }, { label: 'Marikina', amount: 6500, category: 'Transportation' }],
+      keywords: {
+        Transportation: ['commute', 'joyride', 'grab', 'angkas', 'jeep', 'tricycle', 'trike', 'fare', 'mrt', 'lrt', 'bus', 'moto', 'pamasahe', 'sakay'],
+        Food: ['food', 'lunch', 'dinner', 'ulam', 'kain', 'merienda', 'meryenda', 'snack', 'almusal', 'rice', 'jollibee', 'mcdo', 'milk tea', 'pagkain'],
+        Coffee: ['kape', 'coffee', 'latte', 'cafe', 'starbucks'],
+        Groceries: ['grocery', 'groceries', 'palengke', 'market', 'supermarket'],
+        Beauty: ['makeup', 'skincare', 'salon', 'nails', 'lipstick', 'hair', 'beauty', 'perfume'],
+        School: ['school', 'project', 'print', 'xerox', 'notebook', 'tuition', 'thesis', 'ballpen'],
+        Tithes: ['tithe', 'tithes', 'ikapu'],
+        Shopping: ['shopping', 'shirt', 'bag', 'shoes', 'clothes', 'shopee', 'lazada', 'dress'],
+        Subscriptions: ['netflix', 'spotify', 'subscription', 'canva', 'capcut', 'icloud', 'youtube']
+      },
+      tagKeywords: { unexpected: ['biglaan', 'biglaang', 'unexpected', 'emergency'], convenience: ['tinamad', 'convenience', 'nagpadeliver', 'delivery'], impulse: ['impulse', 'naimpulse', 'trip lang', 'nagcrave', 'crave'] },
+      incomeKeywords: { Allowance: ['allowance', 'baon'], Bazaar: ['bazaar'], 'TikTok live': ['live', 'tiktok'], Gifts: ['gift', 'regalo', 'aguinaldo'], 'Extra income': ['extra', 'freelance', 'project'] }
+    },
+    items, overrides: {}, bazaar: [], transactions: [], commutes: [],
+    goals: [
+      { id: 'g-iphone', name: 'iPhone Before 22', target: 3000000, deadline: '2027-07-06', priority: 1 },
+      { id: 'g-emergency', name: 'Emergency Fund', target: 0, deadline: '', priority: 1 },
+      { id: 'g-braces', name: 'Braces', target: 0, deadline: '', priority: 2 },
+      { id: 'g-beauty', name: 'Beauty Appointments', target: 0, deadline: '', priority: 3 },
+      { id: 'g-travel', name: 'International Travel', target: 0, deadline: '', priority: 3 },
+      { id: 'g-camera', name: 'Vlog Camera', target: 0, deadline: '', priority: 3 }
+    ]
+  };
+}
+
+function validateState(o) {
+  if (!o || typeof o !== 'object') return 'This is not a valid Level Up backup.';
+  for (const k of ['transactions', 'goals', 'items', 'bazaar', 'commutes']) if (!Array.isArray(o[k])) return 'Backup is missing "' + k + '".';
+  if (!o.settings || typeof o.settings !== 'object') return 'Backup is missing settings.';
+  if (!Number.isInteger(o.settings.startBalance || 0)) return 'Backup has an invalid starting balance.';
+  const ids = new Set(o.goals.map(x => x && x.id));
+  for (const gl of o.goals) if (!gl || typeof gl.id !== 'string' || typeof gl.name !== 'string' || !Number.isInteger(gl.target || 0)) return 'A goal in the backup is invalid.';
+  for (const t of o.transactions) {
+    if (!t || !['income', 'expense', 'savings_in', 'savings_out'].includes(t.type) || !Number.isInteger(t.amount) || t.amount <= 0 || !DATE_RE.test(t.date || '')) return 'A transaction in the backup is invalid.';
+    if ((t.type === 'savings_in' || t.type === 'savings_out') && !ids.has(t.goalId)) return 'A savings transfer points to a missing goal.';
+  }
+  for (const c of o.commutes) if (!c || !DATE_RE.test(c.date || '') || !Number.isInteger(c.alt) || !Number.isInteger(c.fare)) return 'A commute log in the backup is invalid.';
+  for (const b of o.bazaar) if (!DATE_RE.test(b)) return 'A bazaar date in the backup is invalid.';
+  for (const it of o.items) if (!it || typeof it.id !== 'string' || !['block', 'money'].includes(it.kind)) return 'A schedule item in the backup is invalid.';
+  return null;
+}
+function hydrate(o) {
+  const d = defaultState(o.meta && o.meta.start || todayStr());
+  const s = Object.assign({}, d, o);
+  s.settings = Object.assign({}, d.settings, o.settings);
+  s.settings.refs = Object.assign({}, d.settings.refs, (o.settings || {}).refs);
+  s.meta = Object.assign({}, d.meta, o.meta);
+  s.overrides = o.overrides || {};
+  s.__rev = 0;
+  return s;
+}
+const touch = S => { S.__rev = (S.__rev || 0) + 1; };
+
+function idx(S) {
+  if (S.__ix && S.__ixr === S.__rev) return S.__ix;
+  const pm = {}, bd = {};
+  for (const t of S.transactions) { if (t.planKey) pm[t.planKey] = t; (bd[t.date] = bd[t.date] || []).push(t); }
+  S.__ix = { pm, bd }; S.__ixr = S.__rev;
+  return S.__ix;
+}
+function balances(S) {
+  let inc = 0, exp = 0; const goals = {}; let prot = 0;
+  for (const t of S.transactions) {
+    if (t.type === 'income') inc += t.amount;
+    else if (t.type === 'expense') exp += t.amount;
+    else if (t.type === 'savings_in') { prot += t.amount; goals[t.goalId] = (goals[t.goalId] || 0) + t.amount; }
+    else if (t.type === 'savings_out') { prot -= t.amount; goals[t.goalId] = (goals[t.goalId] || 0) - t.amount; }
+  }
+  const total = S.settings.startBalance + inc - exp;
+  return { income: inc, expense: exp, protectedSavings: prot, total, available: total - prot, goals };
+}
+const essPart = t => (t.tag === 'essential' || t.category === 'Tithes') ? t.amount : (t.planEss ? Math.min(t.amount, t.planAmt || 0) : 0);
+const discPart = t => t.type === 'expense' ? t.amount - essPart(t) : 0;
+const isWork = (S, c) => S.settings.workCats.includes(c);
+function tithesOwed(S) {
+  let w = 0, p = 0;
+  for (const t of S.transactions) { if (t.type === 'income' && isWork(S, t.category)) w += t.amount; else if (t.type === 'expense' && t.category === 'Tithes') p += t.amount; }
+  return Math.max(0, Math.round(w * S.settings.tithePct / 100) - p);
+}
+
+function cond(c, sch, lv) {
+  switch (c) { case 'school': return sch; case 'live': return lv; case 'school_live': return sch && lv; case 'school_nolive': return sch && !lv; case 'live_noschool': return lv && !sch; default: return true; }
+}
+/* Resolve everything planned for a date: recurring items + one-offs + bazaar + per-date overrides. */
+function resolveDay(S, date, pm) {
+  pm = pm || idx(S).pm;
+  const ov = (S.overrides && S.overrides[date]) || {};
+  const bz = S.bazaar.includes(date);
+  const wd = dow(date), dom = +date.slice(8, 10), dm = dim(+date.slice(0, 4), +date.slice(5, 7));
+  const recurringOk = date >= S.meta.start;
+  const raw = [];
+  for (const it of S.items) {
+    if (it.enabled === false) continue;
+    if (it.date) { if (it.date === date) raw.push(it); }
+    else if (!recurringOk) continue;
+    else if (it.monthDay) { if (Math.min(it.monthDay, dm) === dom) raw.push(it); }
+    else if (it.weekdays && it.weekdays.includes(wd)) raw.push(it);
+  }
+  if (bz) {
+    raw.push({ id: 'bz-block', kind: 'block', type: 'bazaar', title: 'Bazaar', start: '', end: '', virtual: true });
+    raw.push({ id: 'bz-inc', kind: 'money', flow: 'income', title: 'Bazaar pay', amount: S.settings.refs.bazaarRate, category: 'Bazaar', work: true, essential: false, when: 'always', virtual: true });
+  }
+  const list = raw.map(it => {
+    const o = ov[it.id] || {};
+    const r = Object.assign({}, it, o);
+    r.srcId = it.id; r.key = it.id + '@' + date; r.date = date; r.cancelled = !!o.cancelled; r.edited = !!ov[it.id] && Object.keys(o).some(k => k !== 'cancelled');
+    return r;
+  });
+  const sch = list.some(r => r.kind === 'block' && r.type === 'school' && !r.cancelled);
+  const lv = list.some(r => r.kind === 'block' && r.type === 'live' && !r.cancelled) && !bz;
+  for (const r of list) {
+    r.off = false; r.offReason = '';
+    if (r.kind === 'block') { if (r.type === 'live' && bz) { r.off = true; r.offReason = 'Off: bazaar day'; } }
+    else if (!cond(r.when || 'always', sch, lv)) { r.off = true; r.offReason = 'Not needed today'; }
+    r.active = !r.cancelled && !r.off;
+  }
+  const rate = S.settings.tithePct;
+  if (rate > 0) {
+    for (const r of list.slice()) {
+      if (r.kind === 'money' && r.flow === 'income' && r.active && isWork(S, r.category)) {
+        const id = 'tithe:' + r.srcId, o = ov[id] || {};
+        const t = Object.assign({ id, srcId: id, kind: 'money', flow: 'expense', title: 'Tithes (' + rate + '%)', amount: Math.round(r.amount * rate / 100), category: 'Tithes', essential: true, computed: 'tithe', when: 'always', virtual: true, date, key: id + '@' + date }, o);
+        t.cancelled = !!o.cancelled; t.off = false; t.active = !t.cancelled; list.push(t);
+      }
+    }
+  }
+  for (const r of list) if (r.kind === 'money') { const t = pm[r.key]; r.tx = t || null; r.done = !!t; }
+  const ord = { income: 0, expense: 1, savings: 2 };
+  list.sort((a, b) => (a.kind === b.kind ? (a.kind === 'block' ? (a.start || '99').localeCompare(b.start || '99') : (ord[a.flow] - ord[b.flow])) : (a.kind === 'block' ? -1 : 1)));
+  return list;
+}
+function dayTotals(S, date, ix) {
+  ix = ix || idx(S);
+  const L = resolveDay(S, date, ix.pm);
+  let pIn = 0, pOut = 0, aIn = 0, aOut = 0, aSav = 0, has = false;
+  const types = [];
+  for (const r of L) {
+    if (r.kind === 'block' && r.active && !types.includes(r.type)) types.push(r.type);
+    if (r.kind === 'money' && r.active) { if (r.flow === 'income') pIn += r.amount; else if (r.flow === 'expense') pOut += r.amount; }
+  }
+  for (const t of (ix.bd[date] || [])) { has = true; if (t.type === 'income') aIn += t.amount; else if (t.type === 'expense') aOut += t.amount; else aSav += t.type === 'savings_in' ? t.amount : -t.amount; }
+  return { list: L, types, pIn, pOut, pNet: pIn - pOut, aIn, aOut, aNet: aIn - aOut, aSav, has };
+}
+
+function budget(S, today) {
+  const ix = idx(S), b = balances(S), st = S.settings;
+  const fd = st.fundingDate, valid = !!fd && DATE_RE.test(fd) && fd > today;
+  const days = valid ? diffDays(today, fd) : 1;
+  let reserved = 0; const upcoming = [];
+  const last = valid ? addDays(fd, -1) : today;
+  for (let d = today, n = 0; d <= last && n < 150; d = addDays(d, 1), n++) {
+    for (const r of resolveDay(S, d, ix.pm)) {
+      if (r.kind === 'money' && r.active && !r.done && r.essential && !r.computed && (r.flow === 'expense' || r.flow === 'savings')) {
+        reserved += r.amount;
+        if (diffDays(today, d) < 7) upcoming.push(r);
+      }
+    }
+  }
+  if (!st.autoReserve) reserved = 0;
+  const owed = tithesOwed(S);
+  const manual = st.manualReserve || 0, buffer = st.buffer || 0;
+  let spentToday = 0;
+  for (const t of (ix.bd[today] || [])) spentToday += discPart(t);
+  const poolNow = b.available - reserved - manual - owed - buffer;
+  const startPool = poolNow + spentToday;
+  const original = Math.floor(Math.max(startPool, 0) / days);
+  const remaining = original - spentToday;
+  const safe = Math.max(0, Math.min(remaining, poolNow));
+  const tomorrow = days > 1 ? Math.floor(Math.max(poolNow, 0) / (days - 1)) : null;
+  return { bal: b, available: b.available, protectedSavings: b.protectedSavings, reserved, manual, owed, buffer, poolNow, days, valid, fundingMissing: !valid,
+    spentToday, original, remaining, safe, tomorrow, shortfall: poolNow < 0 ? -poolNow : 0, upcoming };
+}
+function afford(S, today, price) {
+  const B = budget(S, today);
+  const dailyNow = Math.floor(Math.max(B.poolNow + B.spentToday, 0) / B.days);
+  const dailyAfter = Math.floor(Math.max(B.poolNow + B.spentToday - price, 0) / B.days);
+  return { B, enough: price <= B.available, fitsPool: price <= B.poolNow, fitsToday: price <= B.safe, leftover: B.available - price, dailyNow, dailyAfter, poolAfter: B.poolNow - price };
+}
+
+function goalStats(S, g, today) {
+  const b = balances(S), saved = b.goals[g.id] || 0, tgt = g.target || 0;
+  const remaining = Math.max(0, tgt - saved), pct = tgt ? Math.min(100, saved / tgt * 100) : 0;
+  let required = null;
+  if (tgt && g.deadline) { const d = diffDays(today, g.deadline); required = remaining === 0 ? 0 : d <= 0 ? remaining : Math.ceil(remaining / (d / 30.4375)); }
+  const ins = S.transactions.filter(t => t.goalId === g.id && t.type === 'savings_in').sort((a, b) => a.date.localeCompare(b.date));
+  let est = null, status = 'nohistory', rate = 0;
+  if (ins.length >= 2) {
+    const span = diffDays(ins[0].date, today) + 1;
+    if (span >= 14 && saved > 0) { rate = saved / span; if (remaining > 0) { est = addDays(today, Math.ceil(remaining / rate)); status = g.deadline ? (est <= g.deadline ? 'on' : 'behind') : 'est'; } }
+  }
+  if (tgt && remaining === 0) status = 'done';
+  return { saved, tgt, remaining, pct, required, est, status, rate };
+}
+
+function periodStats(S, from, to, today) {
+  const ix = idx(S);
+  const o = { income: 0, expense: 0, ess: 0, disc: 0, byCat: {}, byTag: {}, coffee: 0, transport: 0, goal: 0, planned: 0, avoided: 0, days: [] };
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    let dd = 0, de = 0;
+    for (const t of (ix.bd[d] || [])) {
+      if (t.type === 'income') o.income += t.amount;
+      else if (t.type === 'expense') {
+        o.expense += t.amount; const e = essPart(t); o.ess += e; o.disc += t.amount - e; dd += t.amount - e; de += e;
+        o.byCat[t.category] = (o.byCat[t.category] || 0) + t.amount;
+        const tg = t.tag || 'untagged'; o.byTag[tg] = (o.byTag[tg] || 0) + t.amount;
+        if (t.category === 'Coffee') o.coffee += t.amount;
+        if (t.category === 'Transportation') o.transport += t.amount;
+      } else if (t.type === 'savings_in') o.goal += t.amount; else o.goal -= t.amount;
+    }
+    o.days.push({ d, disc: dd, ess: de });
+    if (d <= today) for (const r of resolveDay(S, d, ix.pm)) if (r.kind === 'money' && r.flow === 'expense' && r.active) o.planned += r.amount;
+  }
+  for (const c of S.commutes) if (c.date >= from && c.date <= to) o.avoided += c.alt - c.fare;
+  o.net = o.income - o.expense;
+  return o;
+}
+function streak(S, today) {
+  const ix = idx(S); let d = today, n = 0;
+  const start = [S.meta.start, ...S.transactions.map(t => t.date)].sort()[0];
+  while (d >= start) { if ((ix.bd[d] || []).some(t => discPart(t) > 0)) break; n++; d = addDays(d, -1); }
+  return n;
+}
+
+/* Quick capture */
+function kwMatch(text, kw) {
+  kw = kw.toLowerCase().trim(); if (!kw) return false;
+  if (kw.length <= 3) return new RegExp('(^|[^a-z])' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z])').test(text);
+  return text.includes(kw);
+}
+function bestCat(dict, text, fallback) {
+  let best = fallback, len = 0;
+  for (const c in dict) for (const kw of dict[c]) if (kwMatch(text, kw) && kw.length > len) { best = c; len = kw.length; }
+  return best;
+}
+function quickParse(S, text) {
+  let t = String(text || '').trim();
+  const bad = { error: 'Start with an amount, e.g. "150 food".' };
+  if (!t) return bad;
+  let type = 'expense';
+  if (t[0] === '+') { type = 'income'; t = t.slice(1).trim(); }
+  let amt = null, desc = '';
+  let m = t.match(/^(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)(?:\s+(.*))?$/i);
+  if (m) { amt = m[1]; desc = m[2] || ''; }
+  else { m = t.match(/^(.*?)\s*(?:₱|php\s*)?(\d[\d,]*(?:\.\d{1,2})?)$/i); if (m) { desc = m[1]; amt = m[2]; } }
+  if (amt == null) return bad;
+  const c = parseMoney(amt);
+  if (!(c > 0)) return { error: 'Amount must be more than zero.' };
+  desc = desc.trim();
+  const low = desc.toLowerCase();
+  if (type === 'income') return { type, amount: c, desc: desc || 'Income', category: bestCat(S.settings.incomeKeywords, low, 'Other'), tag: '' };
+  const category = bestCat(S.settings.keywords, low, 'Miscellaneous');
+  let tag = '';
+  for (const k in S.settings.tagKeywords) if (S.settings.tagKeywords[k].some(w => kwMatch(low, w))) { tag = k; break; }
+  return { type, amount: c, desc: desc || category, category, tag };
+}
+
+function makeTx(S, o) {
+  return Object.assign({ id: uid(), type: 'expense', amount: 0, date: todayStr(), time: nowTime(), desc: '', category: '', tag: '', goalId: '', planKey: '', planAmt: 0, planEss: false }, o);
+}
+function linkTx(S, tx, key) { // key: planKey string
+  const d = key.split('@')[1];
+  const r = resolveDay(S, d).find(x => x.key === key);
+  if (!r) return;
+  tx.planKey = key; tx.planAmt = r.amount; tx.planEss = !!(r.essential && tx.type === 'expense');
+}
+function autoLink(S, tx) {
+  if (tx.planKey || (tx.type !== 'expense' && tx.type !== 'income')) return;
+  let best = null, bd = Infinity;
+  for (const r of resolveDay(S, tx.date)) {
+    if (r.kind !== 'money' || !r.active || r.done || r.computed || r.flow !== tx.type || r.category !== tx.category) continue;
+    if (tx.type === 'expense' && !r.essential) continue;
+    const d = Math.abs(r.amount - tx.amount);
+    if (d < bd) { bd = d; best = r; }
+  }
+  if (best) { tx.planKey = best.key; tx.planAmt = best.amount; tx.planEss = !!(best.essential && tx.type === 'expense'); }
+}
+function txFromPlan(S, r, time) {
+  const type = r.flow === 'income' ? 'income' : r.flow === 'savings' ? 'savings_in' : 'expense';
+  return makeTx(S, { type, amount: r.amount, date: r.date, time: r.date === todayStr() ? time : '12:00', desc: r.title, category: type === 'savings_in' ? '' : r.category, tag: r.tag || '', goalId: r.goalId || '', planKey: r.key, planAmt: r.amount, planEss: !!(r.essential && type === 'expense') });
+}
+function checkTxs(S, next, tx) {
+  const b = balances(Object.assign({}, S, { transactions: next }));
+  for (const k in b.goals) if (b.goals[k] < 0) return 'That would leave a savings goal with a negative balance.';
+  if (tx && tx.type === 'savings_in' && b.available < 0) return 'Not enough available money for this transfer.';
+  return null;
+}
+
+g.LU = { TZ, todayStr, nowTime, pD, addDays, diffDays, dow, dim, addMonths, weekStart, uid, DATE_RE, peso, parseMoney, INCOME_CATS, EXPENSE_CATS, TAGS, BLOCK_TYPES, WHEN,
+  defaultState, validateState, hydrate, touch, idx, balances, essPart, discPart, tithesOwed, resolveDay, dayTotals, budget, afford, goalStats, periodStats, streak,
+  quickParse, makeTx, linkTx, autoLink, txFromPlan, checkTxs, isWork };
+if (typeof module !== 'undefined' && module.exports) module.exports = g.LU;
+})(typeof window !== 'undefined' ? window : globalThis);
