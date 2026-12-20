@@ -81,9 +81,9 @@ function defaultState(today) {
   M('emergency', null, 'savings', 'Emergency fund allocation', 'emergency', '', { monthDay: 1, goalId: 'g-emergency', essential: true });
   return {
     v: 1, __rev: 0,
-    meta: { start: today, lastBackup: null },
+    meta: { start: today < '2027-01-04' ? '2027-01-04' : today, lastBackup: null },
     settings: {
-      startBalance: 0, fundingDate: '', manualReserve: 0, buffer: 0, autoReserve: true, tithePct: 10, mainGoalId: 'g-iphone',
+      startBalance: 0, fundingDate: '', manualReserve: 0, buffer: 0, autoReserve: true, tithePct: 10, titheExcludedCats: [], mainGoalId: 'g-iphone',
       refs, workCats: ['Bazaar', 'TikTok live'], incomeCats: INCOME_CATS.slice(), expenseCats: EXPENSE_CATS.slice(),
       presets: [
         { label: 'Commute', amount: 5000, category: 'Transportation' }, { label: 'JoyRide', amount: 12500, category: 'Transportation' },
@@ -159,16 +159,23 @@ function balances(S) {
     else if (t.type === 'savings_out') { prot -= t.amount; goals[t.goalId] = (goals[t.goalId] || 0) - t.amount; }
   }
   const total = S.settings.startBalance + inc - exp;
-  return { income: inc, expense: exp, protectedSavings: prot, total, available: total - prot, goals };
+  const reservedTithes = tithesOwed(S);
+  return { income: inc, expense: exp, protectedSavings: prot, reservedTithes, total, available: total - prot - reservedTithes, goals };
 }
 const essPart = t => (t.tag === 'essential' || t.category === 'Tithes') ? t.amount : (t.planEss ? Math.min(t.amount, t.planAmt || 0) : 0);
 const discPart = t => t.type === 'expense' ? t.amount - essPart(t) : 0;
 const isWork = (S, c) => S.settings.workCats.includes(c);
-function tithesOwed(S) {
-  let w = 0, p = 0;
-  for (const t of S.transactions) { if (t.type === 'income' && isWork(S, t.category)) w += t.amount; else if (t.type === 'expense' && t.category === 'Tithes') p += t.amount; }
-  return Math.max(0, Math.round(w * S.settings.tithePct / 100) - p);
+const titheEligible = (S, c) => !(S.settings.titheExcludedCats || []).includes(c);
+const titheFor = (S, amount, cat) => titheEligible(S, cat) ? Math.round(amount * S.settings.tithePct / 100) : 0;
+function titheSummary(S) {
+  let accrued = 0, paid = 0;
+  for (const t of S.transactions) {
+    if (t.type === 'income') accrued += titheFor(S, t.amount, t.category);
+    else if (t.type === 'expense' && t.category === 'Tithes') paid += t.amount;
+  }
+  return { accrued, paid, owed: Math.max(0, accrued - paid) };
 }
+const tithesOwed = S => titheSummary(S).owed;
 
 function cond(c, sch, lv) {
   switch (c) { case 'school': return sch; case 'live': return lv; case 'school_live': return sch && lv; case 'school_nolive': return sch && !lv; case 'live_noschool': return lv && !sch; default: return true; }
@@ -209,9 +216,9 @@ function resolveDay(S, date, pm) {
   const rate = S.settings.tithePct;
   if (rate > 0) {
     for (const r of list.slice()) {
-      if (r.kind === 'money' && r.flow === 'income' && r.active && isWork(S, r.category)) {
+      if (r.kind === 'money' && r.flow === 'income' && r.active && titheEligible(S, r.category)) {
         const id = 'tithe:' + r.srcId, o = ov[id] || {};
-        const t = Object.assign({ id, srcId: id, kind: 'money', flow: 'expense', title: 'Tithes (' + rate + '%)', amount: Math.round(r.amount * rate / 100), category: 'Tithes', essential: true, computed: 'tithe', when: 'always', virtual: true, date, key: id + '@' + date }, o);
+        const t = Object.assign({ id, srcId: id, kind: 'money', flow: 'expense', title: 'Tithe set-aside (' + rate + '%)', amount: Math.round(r.amount * rate / 100), category: 'Tithes', essential: true, computed: 'tithe', when: 'always', virtual: true, date, key: id + '@' + date }, o);
         t.cancelled = !!o.cancelled; t.off = false; t.active = !t.cancelled; list.push(t);
       }
     }
@@ -249,11 +256,11 @@ function budget(S, today) {
     }
   }
   if (!st.autoReserve) reserved = 0;
-  const owed = tithesOwed(S);
+  const owed = b.reservedTithes;
   const manual = st.manualReserve || 0, buffer = st.buffer || 0;
   let spentToday = 0;
   for (const t of (ix.bd[today] || [])) spentToday += discPart(t);
-  const poolNow = b.available - reserved - manual - owed - buffer;
+  const poolNow = b.available - reserved - manual - buffer;
   const startPool = poolNow + spentToday;
   const original = Math.floor(Math.max(startPool, 0) / days);
   const remaining = original - spentToday;
@@ -360,7 +367,7 @@ function autoLink(S, tx) {
   let best = null, bd = Infinity;
   for (const r of resolveDay(S, tx.date)) {
     if (r.kind !== 'money' || !r.active || r.done || r.computed || r.flow !== tx.type || r.category !== tx.category) continue;
-    if (tx.type === 'expense' && !r.essential) continue;
+    if (tx.type === 'expense' && !r.essential && tx.amount !== r.amount) continue;
     const d = Math.abs(r.amount - tx.amount);
     if (d < bd) { bd = d; best = r; }
   }
@@ -373,12 +380,12 @@ function txFromPlan(S, r, time) {
 function checkTxs(S, next, tx) {
   const b = balances(Object.assign({}, S, { transactions: next }));
   for (const k in b.goals) if (b.goals[k] < 0) return 'That would leave a savings goal with a negative balance.';
-  if (tx && tx.type === 'savings_in' && b.available < 0) return 'Not enough available money for this transfer.';
+  if (tx && tx.type === 'savings_in' && b.available < 0) return 'Not enough unprotected money for this transfer. Tithes are reserved separately.';
   return null;
 }
 
 g.LU = { TZ, todayStr, nowTime, pD, addDays, diffDays, dow, dim, addMonths, weekStart, uid, DATE_RE, peso, parseMoney, INCOME_CATS, EXPENSE_CATS, TAGS, BLOCK_TYPES, WHEN,
   defaultState, validateState, hydrate, touch, idx, balances, essPart, discPart, tithesOwed, resolveDay, dayTotals, budget, afford, goalStats, periodStats, streak,
-  quickParse, makeTx, linkTx, autoLink, txFromPlan, checkTxs, isWork };
+  quickParse, makeTx, linkTx, autoLink, txFromPlan, checkTxs, isWork, titheEligible, titheFor, titheSummary };
 if (typeof module !== 'undefined' && module.exports) module.exports = g.LU;
 })(typeof window !== 'undefined' ? window : globalThis);

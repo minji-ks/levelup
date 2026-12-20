@@ -24,7 +24,7 @@ function load() {
   return C.defaultState(C.todayStr());
 }
 let S = load();
-const ui = { route: 'home', sub: { tx: 'history', goals: 'goals' }, cal: C.todayStr().slice(0, 7), sel: null, f: { q: '', type: '', cat: '', tag: '', from: '', to: '' }, fOpen: false, limit: 150,
+const ui = { route: 'home', sub: { tx: 'history', goals: 'goals' }, cal: C.todayStr().slice(0, 7), calMode: 'plan', sel: null, f: { q: '', type: '', cat: '', tag: '', from: '', to: '' }, fOpen: false, limit: 150,
   an: { mode: 'week', off: 0 }, sheet: null, back: null, live: false, lastQ: null, undo: null, yes: null, afterYes: null, toastT: null, importObj: null };
 
 function persist() {
@@ -58,6 +58,7 @@ function showErr(f, m) { const e = f.querySelector('.err'); if (e) { e.textConte
 
 /* ---------- small html helpers ---------- */
 const card = (t, b, x) => '<section class="card">' + (t ? '<div class="card-h"><h3>' + t + '</h3>' + (x || '') + '</div>' : '') + b + '</section>';
+const foldCard = (t,b) => '<section class="card"><details class="home-details"><summary>' + t + '</summary><div class="fold-content">' + b + '</div></details></section>';
 const bar = (p, c) => '<div class="bar ' + (c || '') + '"><i style="width:' + Math.max(0, Math.min(100, p)) + '%"></i></div>';
 const opts = (arr, sel, blank) => (blank != null ? '<option value="">' + esc(blank) + '</option>' : '') + arr.map(a => { const v = Array.isArray(a) ? a[0] : a, l = Array.isArray(a) ? a[1] : a; return '<option value="' + esc(v) + '"' + (String(v) === String(sel) ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('');
 const empty = m => '<div class="note">' + m + '</div>';
@@ -73,74 +74,80 @@ function itemRow(r, full) {
     return '<div class="li"><i class="dot t-' + r.type + '"></i><div class="grow"><div class="' + (r.active ? '' : 'strike') + '">' + esc(r.title) + '</div><div class="small muted">' + esc([time, st].filter(Boolean).join(' \u00b7 ') || C.BLOCK_TYPES[r.type]) + '</div></div>' + (full ? itemBtns(r) : '') + '</div>';
   }
   const sign = r.flow === 'income' ? '+' : r.flow === 'expense' ? '\u2212' : '\u2192';
-  const st = r.cancelled ? 'Cancelled' : r.off ? r.offReason : r.done ? 'Recorded' : (r.essential ? 'Planned \u00b7 essential' : 'Planned');
+  const st = r.cancelled ? 'Cancelled' : r.off ? r.offReason : r.done ? 'Recorded' : r.computed ? 'Automatically reserved when income is recorded' : (r.essential ? 'Planned \u00b7 essential' : 'Planned');
   const cls = r.flow === 'income' ? 'income' : r.flow === 'savings' ? 'savings' : 'expense';
-  const btn = r.active && !r.done ? '<button class="chip pri" data-act="confirm" data-key="' + esc(r.key) + '">Record</button>' : '';
+  const btn = r.active && !r.done && !r.computed ? '<button class="chip pri" data-act="confirm" data-key="' + esc(r.key) + '">Record</button>' : '';
   return '<div class="li"><i class="dot t-' + cls + '"></i><div class="grow"><div class="' + (r.active ? '' : 'strike') + '">' + esc(r.title) + '</div><div class="small muted">' + esc(st) + '</div></div><div class="amt ' + (r.active ? '' : 'strike') + '">' + sign + P(r.amount) + '</div>' + (full ? itemBtns(r) : btn) + '</div>';
 }
 function itemBtns(r) {
+  if (r.computed) return '<span class="small muted">Set aside</span>';
   const rec = r.kind === 'money' && r.active && !r.done ? '<button class="chip pri" data-act="confirm" data-key="' + esc(r.key) + '">Record</button>' : '';
   const ed = r.done ? '' : '<button class="chip" data-act="itemedit" data-id="' + esc(r.srcId) + '" data-d="' + r.date + '">Edit</button>';
   const cn = r.done ? '' : '<button class="chip" data-act="itemcancel" data-id="' + esc(r.srcId) + '" data-d="' + r.date + '">' + (r.cancelled ? 'Restore' : 'Cancel') + '</button>';
-  return '<div class="row wrap" style="justify-content:flex-end;gap:6px;max-width:150px">' + rec + ed + cn + '</div>';
+  return '<div class="row wrap item-controls" style="justify-content:flex-end;gap:6px;max-width:150px">' + rec + ((ed || cn) ? '<details class="item-menu"><summary aria-label="Edit or cancel event">···</summary><div class="item-menu-pop">' + ed + cn + '</div></details>' : '') + '</div>';
 }
 
 /* ---------- HOME ---------- */
 function viewHome() {
   const td = C.todayStr(), B = C.budget(S, td), L = C.resolveDay(S, td);
   const hr = +C.nowTime().slice(0, 2), hello = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
-  const w = [];
-  if (B.fundingMissing) w.push('Set your next funding date in Settings so your money is spread over the right number of days.');
-  if (B.shortfall > 0) w.push('Your available money cannot cover your upcoming obligations. You are short by <b>' + P(B.shortfall) + '</b>.');
-  if (B.available < 0) w.push('Your available balance is below zero. Check your starting balance and recent entries.');
-  if (B.remaining < 0 && B.shortfall === 0) w.push('You are ' + P(-B.remaining) + ' over today\u2019s budget. Tomorrow\u2019s budget has been lowered to make up for it.');
-  const hasData = S.transactions.length > 0, lb = S.meta.lastBackup;
-  if (hasData && (!lb || C.diffDays(lb, td) >= 7)) w.push('Weekly backup reminder: your data lives only on this device. <button class="chip" data-act="export">Back up now</button>');
   const g = S.goals.find(x => x.id === S.settings.mainGoalId), gs = g ? C.goalStats(S, g, td) : null;
   const n = S.commutes.length, filled = n === 0 ? 0 : ((n - 1) % 32) + 1;
-  const spentPct = B.original ? B.spentToday / B.original * 100 : (B.spentToday ? 100 : 0);
-  let h = '<div class="top"><div><div class="eyebrow">' + fmtDate(td, { weekday: 'long', month: 'long', day: 'numeric' }) + '</div><h1>' + hello + '</h1></div></div>';
-  h += w.map(x => '<div class="warn">' + x + '</div>').join('');
-  h += '<section class="hero"><div class="eyebrow">Safe to spend today</div><div class="big">' + P(B.safe) + '</div><div class="small muted">Today\u2019s budget ' + P(B.original) + ' \u00b7 spent ' + P(B.spentToday) + ' \u00b7 ' + B.days + (B.days === 1 ? ' day' : ' days') + ' until funding</div>' + bar(spentPct, spentPct > 100 ? 'over' : '') + '</section>';
-  h += '<div class="grid2"><div class="stat"><span class="small muted">Available to spend</span><b class="' + (B.available < 0 ? 'neg' : '') + '">' + P(B.available) + '</b></div><div class="stat"><span class="small muted">Protected savings</span><b>' + P(B.protectedSavings) + '</b></div>' +
-    '<div class="stat"><span class="small muted">Remaining today</span><b class="' + (B.remaining < 0 ? 'neg' : '') + '">' + P(B.remaining) + '</b></div><div class="stat"><span class="small muted">Tomorrow\u2019s budget</span><b>' + (B.tomorrow == null ? '\u2014' : P(B.tomorrow)) + '</b></div></div>';
-  h += '<section class="card"><form data-form="quick" autocomplete="off"><div class="quick"><input id="qi" name="q" placeholder="150 food" enterkeyhint="done" autocapitalize="none" aria-label="Quick expense"><button class="btn primary" type="submit">Add</button></div></form>' +
-    '<div class="scroll" style="margin-top:10px">' + S.settings.presets.map((p, i) => '<button class="chip" data-act="preset" data-i="' + i + '">' + esc(p.label) + ' ' + P(p.amount) + '</button>').join('') + '</div><div class="small muted" style="margin-top:8px">Amount first, then what it was for. Start with + for income.</div></section>';
-  h += '<div class="actions"><button class="btn" data-act="newtx" data-t="income">Add income</button><button class="btn" data-act="newtx" data-t="expense">Add expense</button><button class="btn" data-act="newtx" data-t="savings_in">Transfer to savings</button><button class="btn" data-act="commutelog">Log commute</button></div>';
-  let up = B.upcoming.map(r => '<div class="li"><div class="grow">' + esc(r.title) + '<div class="small muted">' + dayLabel(r.date) + '</div></div><div class="amt">' + P(r.amount) + '</div></div>').join('');
-  if (B.owed) up += '<div class="li"><div class="grow">Tithes owed<div class="small muted">From recorded work income</div></div><div class="amt">' + P(B.owed) + '</div></div>';
-  if (B.manual) up += '<div class="li"><div class="grow">Extra reserve<div class="small muted">Set in Settings</div></div><div class="amt">' + P(B.manual) + '</div></div>';
-  h += card('Upcoming essentials', up || empty('No essential expenses scheduled before your next funding date.'), B.reserved + B.owed + B.manual ? '<span class="small muted">Reserved ' + P(B.reserved + B.owed + B.manual) + '</span>' : '');
-  h += card('Today\u2019s schedule', L.filter(r => !(r.kind === 'money' && r.computed)).map(r => itemRow(r, false)).join('') || empty('Nothing scheduled today.'), '<button class="chip" data-act="day" data-d="' + td + '">Details</button>');
-  if (g && gs) h += card(esc(g.name), gs.tgt ? '<div class="row between"><b class="amt">' + P(gs.saved) + '</b><span class="muted small">of ' + P(gs.tgt) + '</span></div>' + bar(gs.pct) + '<div class="small muted" style="margin-top:8px">' + P(gs.remaining) + ' to go' + (gs.required ? ' \u00b7 ' + P(gs.required) + '/month needed' : '') + '</div>' : '<div class="muted small">No target set yet. Add one in Goals.</div>', '<button class="chip" data-act="sub" data-k="goals" data-v="goals" data-go="goals">Open</button>');
-  h += card('Commute challenge', '<div class="row between"><b class="amt">' + P(C.idx(S) && S.commutes.reduce((a, c) => a + c.avoided, 0)) + '</b><span class="small muted">' + n + ' commutes \u00b7 ' + filled + '/32</span></div>' + bar(filled / 32 * 100), '<button class="chip" data-act="sub" data-k="goals" data-v="commute" data-go="goals">Open</button>');
+  const avoided = S.commutes.reduce((a,c) => a + c.avoided, 0), spentPct = B.original ? B.spentToday/B.original*100 : B.spentToday ? 100 : 0;
+  let h = '<header class="home-head"><div><div class="wordmark">level up<span>✦</span></div><h1>' + hello + ', Joanne.</h1><div class="small muted">' + fmtDate(td, {weekday:'long', month:'long', day:'numeric'}) + '</div></div><button class="round-action" data-act="nav" data-r="settings" aria-label="Settings">⚙</button></header>';
+  h += '<section class="hero"><div class="hero-label">Safe to spend today</div><div class="big">' + P(B.safe) + '</div><div class="hero-detail">' + (B.valid ? 'Until ' + fmtDate(S.settings.fundingDate,{month:'short',day:'numeric'}) + ' · ' + B.days + ' budget days left' : 'One-day estimate · set your next allowance date') + '</div>' +
+    bar(spentPct, spentPct > 100 ? 'over' : '') + '<div class="hero-bottom"><span>Spent on wants today <b>' + P(B.spentToday) + '</b></span><span>Today’s limit <b>' + P(B.original) + '</b></span></div></section>';
+  const warn = [];
+  if (B.fundingMissing) warn.push('<button class="warning-link" data-act="funding">Set next funding date <span>›</span></button>');
+  if (B.shortfall > 0) warn.push('<div class="warning-line">Upcoming essentials are short by <b>' + P(B.shortfall) + '</b>.</div>');
+  if (B.available < 0) warn.push('<div class="warning-line">Balance is negative. Check your recorded income.</div>');
+  if (B.remaining < 0 && B.shortfall === 0) warn.push('<div class="warning-line">Over today’s budget by <b>' + P(-B.remaining) + '</b>. Tomorrow’s limit adjusts.</div>');
+  if (warn.length) h += '<div class="compact-warnings"><span class="warning-symbol">!</span><div class="grow">' + warn.join('') + '</div></div>';
+  h += '<section class="card wallet-card"><div class="wallet-top"><div><div class="small muted">Available balance</div><b class="wallet-amount ' + (B.available < 0 ? 'neg' : '') + '">' + P(B.available) + '</b></div><button class="chip pri" data-act="newtx" data-t="income">+ Income</button></div>' +
+    '<div class="wallet-row"><span>Protected savings</span><strong>' + P(B.protectedSavings) + '</strong></div><div class="wallet-row"><span>Tithes set aside <small>(' + S.settings.tithePct + '%)</small></span><div class="row"><strong>' + P(B.owed) + '</strong>' + (B.owed ? '<button class="chip tithe-pay" data-act="paytithe">Pay</button>' : '') + '</div></div>' +
+    '<details class="budget-detail"><summary>How my daily budget is calculated</summary><div class="wallet-row"><span>Total recorded money</span><b>' + P(B.bal.total) + '</b></div><div class="wallet-row"><span>Goals + unpaid tithes</span><b>' + P(B.protectedSavings+B.owed) + '</b></div><div class="wallet-row"><span>Remaining essentials</span><b>' + P(B.reserved) + '</b></div><div class="wallet-row"><span>Extra reserve &amp; buffer</span><b>' + P(B.manual+B.buffer) + '</b></div><div class="wallet-row"><span>Tomorrow’s estimated limit</span><b>' + (B.tomorrow == null ? '—' : P(B.tomorrow)) + '</b></div><button class="text-link" data-act="funding">Change budget period</button></details></section>';
+  h += '<section class="card capture"><div class="card-h"><h3>Quick expense</h3><button class="text-link" data-act="newtx" data-t="expense">Details</button></div><form data-form="quick" autocomplete="off"><div class="quick"><input id="qi" name="q" placeholder="250 biglaang kape" enterkeyhint="done" autocapitalize="none" aria-label="Quick expense"><button class="btn primary add-button" type="submit" aria-label="Record transaction">+</button></div></form><div class="small muted capture-tip">Amount + description. Start with + for income.</div><details class="preset-detail"><summary>Quick presets</summary><div class="scroll">' + S.settings.presets.map((p,i)=>'<button class="chip" data-act="preset" data-i="' + i + '">' + esc(p.label) + ' ' + P(p.amount) + '</button>').join('') + '</div></details></section>';
+  if (g && gs) h += '<section class="card main-goal"><div class="goal-head"><div><div class="small muted">My main goal</div><h2>' + esc(g.name) + '</h2></div><div class="goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5h4M11 18.5h2"/></svg></div></div><div class="goal-money"><strong>' + P(gs.saved) + '</strong>' + (gs.tgt ? '<span> / ' + P(gs.tgt) + '</span>' : '') + '</div>' + (gs.tgt ? bar(gs.pct) + '<div class="row between small muted"><span>' + P(gs.remaining) + ' to go</span><span>' + Math.round(gs.pct) + '%</span></div>' : '') + '<div class="goal-footer"><button class="btn primary grow" data-act="goalmove" data-id="' + esc(g.id) + '" data-dir="in">+ Save money</button><button class="text-link" data-act="sub" data-k="goals" data-v="goals" data-go="goals">All goals ›</button></div></section>';
+  h += '<section class="card commute-card"><div class="row between"><div><h3>Commute to iPhone</h3><div class="small muted">' + n + (n===1?' trip · ':' trips · ') + P(avoided) + ' avoided</div></div><button class="chip pri" data-act="commutelog">+ Log trip</button></div><div class="mini-challenge">' + Array.from({length:32},(_,i)=>'<i class="' + (i<filled?'on':'') + '">' + (i<filled?'✓':'') + '</i>').join('') + '</div><div class="row between"><span class="small muted">' + filled + '/32 commutes</span><button class="text-link" data-act="sub" data-k="goals" data-v="commute" data-go="goals">View challenge ›</button></div></section>';
+  const txs = (C.idx(S).bd[td] || []).slice().reverse().sort((a,b)=>(b.time||'').localeCompare(a.time||''));
+  h += card('Today’s activity', txs.length ? txs.slice(0,5).map(txRow).join('') : '<div class="small muted">Nothing recorded today.</div>', '<button class="text-link" data-act="nav" data-r="tx">All logs ›</button>');
+  const active = L.filter(r => r.active && !r.computed && !r.done);
+  h += '<section class="card"><details class="home-details"><summary>Today’s planned schedule <span>' + active.length + ' items</span></summary>' + (active.length ? active.map(r=>itemRow(r,false)).join('') : '<div class="small muted">Nothing left to record.</div>') + '<button class="text-link" data-act="day" data-d="' + td + '">Open day details ›</button></details></section>';
+  const up = B.upcoming.map(r=>'<div class="li"><div class="grow">' + esc(r.title) + '<div class="small muted">' + dayLabel(r.date) + '</div></div><div class="amt">' + P(r.amount) + '</div></div>').join('');
+  if (B.reserved || up) h += '<section class="card"><details class="home-details"><summary>Upcoming essentials <span>' + P(B.reserved) + '</span></summary>' + (up || '<div class="small muted">No essentials in the next seven days.</div>') + '</details></section>';
+  if (S.transactions.length && (!S.meta.lastBackup || C.diffDays(S.meta.lastBackup,td)>=7)) h += '<div class="backup-inline"><span>Keep your records safe.</span><button class="text-link" data-act="export">Back up data</button></div>';
   return h;
 }
 
 /* ---------- CALENDAR ---------- */
 function viewCal() {
-  const ym = ui.cal, [y, m] = ym.split('-').map(Number), lead = C.dow(ym + '-01'), n = C.dim(y, m), cells = Math.ceil((lead + n) / 7) * 7, ix = C.idx(S), td = C.todayStr();
+  const ym = ui.cal, [y, m] = ym.split('-').map(Number), lead = (C.dow(ym + '-01') + 6) % 7, n = C.dim(y, m), cells = Math.ceil((lead + n) / 7) * 7, ix = C.idx(S), td = C.todayStr();
   let h = '<div class="top"><h1>' + fmtDate(ym + '-01', { month: 'long', year: 'numeric' }) + '</h1><div class="row"><button class="chip" data-act="calnav" data-n="-1" aria-label="Previous month">\u2039</button><button class="chip" data-act="caltoday">Today</button><button class="chip" data-act="calnav" data-n="1" aria-label="Next month">\u203a</button></div></div>';
-  h += '<div class="cal">' + WD.map(d => '<div class="wd">' + d + '</div>').join('');
+  h += '<div class="seg"><button class="' + (ui.calMode==='plan'?'on':'') + '" data-act="calmode" data-v="plan">Plan</button><button class="' + (ui.calMode==='actual'?'on':'') + '" data-act="calmode" data-v="actual">Actual</button></div>';
+  h += '<div class="cal">' + WD.slice(1).concat(WD[0]).map(d => '<div class="wd">' + d + '</div>').join('');
   for (let i = 0; i < cells; i++) {
     const day = i - lead + 1;
     if (day < 1 || day > n) { h += '<span class="cell empty"></span>'; continue; }
     const d = ym + '-' + pad(day), T = C.dayTotals(S, d, ix);
     h += '<button class="cell' + (d === td ? ' today' : '') + (d === ui.sel ? ' sel' : '') + '" data-act="day" data-d="' + d + '"><span class="dn">' + day + '</span><span class="dots">' + T.types.map(t => '<i class="t-' + t + '"></i>').join('') + '</span>' +
-      (T.aIn || T.aOut ? '<span class="net ' + (T.aNet < 0 ? 'neg' : 'pos') + '">' + sh(T.aNet) + '</span>' : '') + (T.pIn || T.pOut ? '<span class="net p">~' + sh(T.pNet) + '</span>' : '') + '</button>';
+      (ui.calMode === 'actual' ? (T.has ? '<span class="net ' + (T.aNet < 0 ? 'neg' : 'pos') + '">' + sh(T.aNet) + '</span>' : '') : (T.pIn || T.pOut ? '<span class="net ' + (T.pNet < 0 ? 'neg' : 'pos') + '">' + sh(T.pNet) + '</span>' : '')) + '</button>';
   }
   h += '</div><div class="legend"><span><i class="dot t-school"></i>School</span><span><i class="dot t-live"></i>TikTok live</span><span><i class="dot t-bazaar"></i>Bazaar</span><span><i class="dot t-church"></i>Church</span></div>';
-  h += '<div class="small muted" style="margin:0 2px 12px">Top number is the actual net for the day. The ~ number is the planned net. Tap a date for the full breakdown.</div>';
+  h += '<div class="small muted" style="margin:0 2px 12px">Plan shows expected cash after planned expenses and tithes; Actual shows recorded cash flow. Tap a date for details.</div>';
   h += '<div class="row"><button class="btn grow" data-act="itemnew" data-d="' + (ui.sel || td) + '">Add event</button><button class="btn ghost grow" data-act="bazaar">Bazaar dates</button></div>';
   return h;
 }
 function dayBuild(d) {
   return () => {
     const T = C.dayTotals(S, d), txs = (C.idx(S).bd[d] || []).slice().sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-    const pending = T.list.filter(r => r.kind === 'money' && r.active && !r.done);
+    const pending = T.list.filter(r => r.kind === 'money' && r.active && !r.done && !r.computed);
     let h = '<div class="grid2"><div class="stat"><span class="small muted">Planned</span><b>' + P(T.pNet) + '</b><span class="tiny muted">in ' + P(T.pIn) + ' \u00b7 out ' + P(T.pOut) + '</span></div>' +
       '<div class="stat"><span class="small muted">Actual</span><b class="' + (T.aNet < 0 ? 'neg' : '') + '">' + P(T.aNet) + '</b><span class="tiny muted">in ' + P(T.aIn) + ' \u00b7 out ' + P(T.aOut) + (T.aSav ? ' \u00b7 saved ' + P(T.aSav) : '') + '</span></div></div>';
-    h += '<h3>Schedule and plans</h3>' + (T.list.length ? T.list.map(r => itemRow(r, true)).join('') : empty('Nothing planned for this day.'));
+    const current = T.list.filter(r=>r.active || r.done), inactive = T.list.filter(r=>!r.active && !r.done);
+    const setAside = txs.filter(t=>t.type==='income').reduce((v,t)=>v+C.titheFor(S,t.amount,t.category),0);
+    if (setAside) h += '<div class="note">Tithes automatically set aside from this day’s recorded income: <b>' + P(setAside) + '</b>. Actual cash flow includes payments only.</div>';
+    h += '<h3>Schedule and plans</h3>' + (current.length ? current.map(r=>itemRow(r,true)).join('') : empty('Nothing planned for this day.'));
+    if (inactive.length) h += '<details class="fold-content"><summary>Cancelled or inactive (' + inactive.length + ')</summary>' + inactive.map(r=>itemRow(r,true)).join('') + '</details>';
     h += '<h3 style="margin-top:16px">Transactions</h3>' + (txs.length ? txs.map(txRow).join('') : empty('No transactions recorded.'));
     h += '<div class="row wrap" style="margin-top:14px"><button class="btn grow" data-act="itemnew" data-d="' + d + '">Add event</button><button class="btn grow" data-act="newtx" data-t="expense" data-d="' + d + '">Add expense</button><button class="btn grow" data-act="newtx" data-t="income" data-d="' + d + '">Add income</button></div>';
     h += '<div class="row wrap" style="margin-top:8px">' + (pending.length ? '<button class="btn ghost grow" data-act="confirmall" data-d="' + d + '">Record all planned (' + pending.length + ')</button>' : '') + '<button class="btn ghost grow" data-act="bzday" data-d="' + d + '">' + (S.bazaar.includes(d) ? 'Remove bazaar day' : 'Mark as bazaar day') + '</button></div>';
@@ -221,7 +228,7 @@ function goalsList() {
     h += card(esc(g.name) + (g.id === S.settings.mainGoalId ? ' <span class="small muted">main</span>' : ''), (s.tgt ? '<div class="row between"><b class="amt" style="font-size:19px">' + P(s.saved) + '</b><span class="muted small">of ' + P(s.tgt) + '</span></div>' + bar(s.pct, s.status === 'behind' ? 'over' : 'sage') +
       '<div class="small muted" style="margin-top:8px">' + P(s.remaining) + ' remaining' + (g.deadline ? ' \u00b7 due ' + fmtDate(g.deadline, { month: 'short', day: 'numeric', year: 'numeric' }) : '') + (s.required ? ' \u00b7 ' + P(s.required) + ' per month needed' : '') + '</div><div class="small" style="margin-top:6px">' + track + '</div>'
       : '<div class="row between"><b class="amt" style="font-size:19px">' + P(s.saved) + '</b><span class="muted small">No target set</span></div>') +
-      '<div class="row wrap" style="margin-top:12px"><button class="chip pri" data-act="goalmove" data-id="' + g.id + '" data-dir="in">Deposit</button><button class="chip" data-act="goalmove" data-id="' + g.id + '" data-dir="out">Withdraw</button><button class="chip" data-act="goalhist" data-id="' + g.id + '">History</button><button class="chip" data-act="goaledit" data-id="' + g.id + '">Edit</button></div>', '<span class="small muted">' + PRI[g.priority || 3] + '</span>');
+      '<div class="row wrap" style="margin-top:12px"><button class="chip pri" data-act="goalmove" data-id="' + g.id + '" data-dir="in">Deposit</button><details class="goal-more"><summary>More</summary><div class="row wrap"><button class="chip" data-act="goalmove" data-id="' + g.id + '" data-dir="out">Withdraw</button><button class="chip" data-act="goalhist" data-id="' + g.id + '">History</button><button class="chip" data-act="goaledit" data-id="' + g.id + '">Edit</button></div></details></div>', '<span class="small muted">' + PRI[g.priority || 3] + '</span>');
   }
   return h;
 }
@@ -266,20 +273,20 @@ function viewSettings() {
   const st = S.settings, B = C.budget(S, C.todayStr()), r = st.refs;
   const f = (l, n, v, ph) => '<label class="f">' + l + '<input name="' + n + '" inputmode="decimal" value="' + esc(v) + '" placeholder="' + (ph || '0') + '" autocomplete="off"></label>';
   let h = '<div class="top"><h1>Settings</h1></div>';
-  h += card('Budget', '<form data-form="setavail"><label class="f">Current available money<input name="v" inputmode="decimal" placeholder="' + esc(toIn(B.available) || '0') + '" autocomplete="off"></label><p class="err"></p><button class="btn block" type="submit">Set available money</button><div class="small muted" style="margin-top:6px">Adjusts your starting balance so Available matches what you really have. Protected savings are not included.</div></form><hr>' +
-    '<form data-form="budget"><label class="f">Next funding date<input type="date" name="fd" value="' + esc(st.fundingDate) + '"></label>' + f('Starting balance', 'sb', toIn(st.startBalance), '0') + f('Extra reserved amount (not on your schedule)', 'mr', toIn(st.manualReserve)) + f('Emergency buffer', 'buf', toIn(st.buffer)) +
-    '<label class="ck"><input type="checkbox" name="ar"' + (st.autoReserve ? ' checked' : '') + '>Reserve scheduled essential expenses automatically</label><label class="f">Tithe percentage of work earnings<input name="tp" inputmode="decimal" value="' + st.tithePct + '"></label><label class="f">Main savings goal<select name="mg">' + opts(S.goals.map(g => [g.id, g.name]), st.mainGoalId) + '</select></label><p class="err"></p><button class="btn primary block" type="submit">Save budget settings</button></form>');
-  h += card('Default amounts', '<form data-form="defaults">' + [['food', 'School food per school day'], ['coffee', 'Homemade coffee per day'], ['fare', 'Commute fare'], ['joy', 'JoyRide fare (challenge alternative)'], ['marikina', 'Commute to Marikina'], ['moto', 'Motorcycle taxi'], ['allowHi', 'Allowance Mon\u2013Thu'], ['allowLo', 'Allowance Fri\u2013Sat'], ['work', 'Work income per live'], ['bazaarRate', 'Bazaar pay per working day'], ['emergency', 'Monthly emergency allocation']].map(([k, l]) => f(l, k, toIn(r[k]))).join('') + '<p class="err"></p><button class="btn primary block" type="submit">Save defaults</button><div class="small muted" style="margin-top:6px">Updates every scheduled item that uses these amounts.</div></form>');
+  h += card('Budget', '<form data-form="setavail"><label class="f">Current unprotected money<input name="v" inputmode="decimal" placeholder="' + esc(toIn(B.available) || '0') + '" autocomplete="off"></label><p class="err"></p><button class="btn block" type="submit">Set available money</button><div class="small muted" style="margin-top:6px">Adjusts your starting balance so Available matches what you really have. Do not include protected savings or unpaid tithes.</div></form><hr>' +
+    '<form data-form="budget"><label class="f">Recurring schedule starts<input type="date" name="start" value="' + esc(S.meta.start) + '"></label><label class="f">Next funding date<input type="date" name="fd" value="' + esc(st.fundingDate) + '"></label>' + f('Starting balance', 'sb', toIn(st.startBalance), '0') + f('Extra reserved amount (not on your schedule)', 'mr', toIn(st.manualReserve)) + f('Emergency buffer', 'buf', toIn(st.buffer)) +
+    '<label class="ck"><input type="checkbox" name="ar"' + (st.autoReserve ? ' checked' : '') + '>Reserve scheduled essential expenses automatically</label><label class="f">Tithe percentage of eligible income<input name="tp" inputmode="decimal" value="' + st.tithePct + '"></label><details><summary>Which income receives tithes?</summary><p class="small muted">All income is included by default. Uncheck categories to exclude. Changes recalculate the reserve on recorded income, including earlier records.</p>' + st.incomeCats.map(c => '<label class="ck"><input type="checkbox" name="tc" value="' + esc(c) + '"' + (C.titheEligible(S,c) ? ' checked' : '') + '>' + esc(c) + '</label>').join('') + '</details><label class="f">Main savings goal<select name="mg">' + opts(S.goals.map(g => [g.id, g.name]), st.mainGoalId) + '</select></label><p class="err"></p><button class="btn primary block" type="submit">Save budget settings</button></form>');
+  h += foldCard('Default amounts', '<form data-form="defaults">' + [['food', 'School food per school day'], ['coffee', 'Homemade coffee per day'], ['fare', 'Commute fare'], ['joy', 'JoyRide fare (challenge alternative)'], ['marikina', 'Commute to Marikina'], ['moto', 'Motorcycle taxi'], ['allowHi', 'Allowance Mon\u2013Thu'], ['allowLo', 'Allowance Fri\u2013Sat'], ['work', 'Work income per live'], ['bazaarRate', 'Bazaar pay per working day'], ['emergency', 'Monthly emergency allocation']].map(([k, l]) => f(l, k, toIn(r[k]))).join('') + '<p class="err"></p><button class="btn primary block" type="submit">Save defaults</button><div class="small muted" style="margin-top:6px">Updates every scheduled item that uses these amounts.</div></form>');
   const order = [1, 2, 3, 4, 5, 6, 0], rec = S.items.filter(i => !i.date);
   let sch = '';
   for (const wd of order) { const L = rec.filter(i => i.weekdays && i.weekdays.includes(wd)); if (L.length) sch += '<div class="dayh"><b>' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][wd] + '</b></div>' + L.map(schRow).join(''); }
   const mo = rec.filter(i => i.monthDay); if (mo.length) sch += '<div class="dayh"><b>Monthly</b></div>' + mo.map(schRow).join('');
-  h += card('Recurring schedule', sch + '<button class="btn block" style="margin-top:12px" data-act="itemnew" data-d="' + C.todayStr() + '">Add recurring item</button>');
+  h += foldCard('Recurring schedule', sch + '<button class="btn block" style="margin-top:12px" data-act="itemnew" data-d="' + C.todayStr() + '">Add recurring item</button>');
   const kwText = Object.entries(st.keywords).map(([k, v]) => k + ': ' + v.join(', ')).join('\n'), prText = st.presets.map(p => p.label + ' | ' + toIn(p.amount) + ' | ' + p.category).join('\n');
-  h += card('Categories and presets', '<form data-form="cats"><label class="f">Income categories (comma separated)<textarea name="ic">' + esc(st.incomeCats.join(', ')) + '</textarea></label><label class="f">Expense categories (comma separated)<textarea name="ec">' + esc(st.expenseCats.join(', ')) + '</textarea></label><label class="f">Quick presets, one per line: Label | amount | Category<textarea name="pr" style="min-height:130px">' + esc(prText) + '</textarea></label><label class="f">Keywords for quick capture, one per line: Category: word, word<textarea name="kw" style="min-height:200px">' + esc(kwText) + '</textarea></label><p class="err"></p><button class="btn primary block" type="submit">Save</button></form>');
+  h += foldCard('Categories and presets', '<form data-form="cats"><label class="f">Income categories (comma separated)<textarea name="ic">' + esc(st.incomeCats.join(', ')) + '</textarea></label><label class="f">Expense categories (comma separated)<textarea name="ec">' + esc(st.expenseCats.join(', ')) + '</textarea></label><label class="f">Quick presets, one per line: Label | amount | Category<textarea name="pr" style="min-height:130px">' + esc(prText) + '</textarea></label><label class="f">Keywords for quick capture, one per line: Category: word, word<textarea name="kw" style="min-height:200px">' + esc(kwText) + '</textarea></label><p class="err"></p><button class="btn primary block" type="submit">Save</button></form>');
   const lb = S.meta.lastBackup;
   h += card('Backup', '<div class="note">Your data is stored only in this browser on this device. It does not sync automatically. To move to another phone, export here, then import there.</div><div class="small muted" style="margin-bottom:10px">Last backup: ' + (lb ? fmtDate(lb, { month: 'long', day: 'numeric', year: 'numeric' }) : 'never') + '</div><div class="row"><button class="btn grow" data-act="export">Export JSON</button><button class="btn ghost grow" data-act="importpick">Import JSON</button></div><input type="file" id="imp" accept="application/json,.json" hidden><p class="err" id="imperr"></p><hr><button class="btn danger block" data-act="reset">Reset all data</button>');
-  h += card('Install on your phone', '<div class="small"><b>Android (Chrome):</b> open the site, tap the \u22ee menu, then Install app or Add to Home screen.<br><br><b>iPhone (Safari):</b> open the site in Safari, tap Share, then Add to Home Screen.<br><br>After the first load the app works offline.</div>');
+  h += foldCard('Install on your phone', '<div class="small"><b>Android (Chrome):</b> open the site, tap the \u22ee menu, then Install app or Add to Home screen.<br><br><b>iPhone (Safari):</b> open the site in Safari, tap Share, then Add to Home Screen.<br><br>After the first load the app works offline.</div>');
   return h;
 }
 function schRow(i) {
@@ -294,7 +301,7 @@ function catOptions(type, sel) {
 }
 function linkOptions(date, type, cur) {
   if (type !== 'income' && type !== 'expense') return '';
-  const items = C.resolveDay(S, date).filter(r => r.kind === 'money' && r.active && (!r.done || r.key === cur) && r.flow === type);
+  const items = C.resolveDay(S, date).filter(r => r.kind === 'money' && r.active && !r.computed && (!r.done || r.key === cur) && r.flow === type);
   return opts([['', 'None'], ['auto', 'Match automatically'], ...items.map(r => [r.key, r.title + ' (' + P(r.amount) + ')'])], cur || (cur === '' ? '' : 'auto'));
 }
 function txBuild(tx, pre) {
@@ -454,15 +461,29 @@ const forms = {
     while (n < days && guard++ < 40) { const w = C.dow(d); if (w !== 0 && w !== 6) { add.push(d); n++; } d = C.addDays(d, 1); }
     add.forEach(x => { if (!S.bazaar.includes(x)) S.bazaar.push(x); }); S.bazaar.sort(); save(); ui.sheet = bazaarBuild; renderSheet();
   },
+  paytithe(fd) {
+    const amount = C.parseMoney(fd.get('amount')), owed = C.tithesOwed(S), B = C.balances(S);
+    if (!(amount > 0) || amount > owed) return 'Enter an amount up to ' + P(owed) + '.';
+    if (amount > B.total - B.protectedSavings) return 'There is not enough cash outside your savings goals to pay this amount.';
+    const tx = C.makeTx(S, {type:'expense', amount, category:'Tithes', desc:'Tithes paid', tag:'essential'});
+    closeSheet(); return recordTx(tx, 'Tithes paid: ' + P(amount));
+  },
+  funding(fd) {
+    const d = fd.get('fd') || '';
+    if (!C.DATE_RE.test(d) || d <= C.todayStr()) return 'Choose a date after today.';
+    S.settings.fundingDate = d; closeSheet(); save(); toast('Budget period updated');
+  },
   setavail(fd, f) {
     const v = C.parseMoney(fd.get('v')); if (isNaN(v)) return 'Enter the amount you have available right now.';
     const B = C.balances(S); S.settings.startBalance += v - B.available; save(); toast('Available money set to ' + P(v));
   },
   budget(fd) {
+    const start = fd.get('start'); if (start && !C.DATE_RE.test(start)) return 'Choose a valid schedule start date.';
     const fdt = fd.get('fd') || ''; if (fdt && fdt <= C.todayStr()) return 'The funding date must be after today.';
     const sb = moneyIn(fd.get('sb'), true), mr = fd.get('mr') ? C.parseMoney(fd.get('mr')) : 0, buf = fd.get('buf') ? C.parseMoney(fd.get('buf')) : 0, tp = parseFloat(fd.get('tp'));
     if (isNaN(sb) && fd.get('sb')) return 'Starting balance must be a number.'; if (isNaN(mr) || isNaN(buf)) return 'Reserve and buffer must be numbers.'; if (isNaN(tp) || tp < 0 || tp > 100) return 'Tithe must be between 0 and 100.';
-    Object.assign(S.settings, { fundingDate: fdt, startBalance: isNaN(sb) ? 0 : sb, manualReserve: mr, buffer: buf, autoReserve: !!fd.get('ar'), tithePct: tp, mainGoalId: fd.get('mg') }); save(); toast('Budget settings saved');
+    if (start) S.meta.start = start;
+    Object.assign(S.settings, { fundingDate: fdt, startBalance: isNaN(sb) ? 0 : sb, manualReserve: mr, buffer: buf, autoReserve: !!fd.get('ar'), tithePct: tp, titheExcludedCats: S.settings.incomeCats.filter(c => !fd.getAll('tc').includes(c)), mainGoalId: fd.get('mg') }); save(); toast('Budget settings saved');
   },
   defaults(fd) {
     const out = {}; for (const k of Object.keys(S.settings.refs)) { const v = fd.get(k) === '' ? 0 : C.parseMoney(fd.get(k)); if (isNaN(v)) return 'Every amount must be a number.'; out[k] = v; }
@@ -494,6 +515,12 @@ function exportData() {
 }
 function act(a, d, el) {
   switch (a) {
+    case 'paytithe': {
+      const T = C.titheSummary(S);
+      if (T.owed <= 0) break;
+      openSheet(() => ({title:'Pay tithes', html:'<div class="tithe-total"><span class="small muted">Reserved and unpaid</span><h2>' + P(T.owed) + '</h2></div><p class="small muted">Record the amount you actually gave. This uses your existing tithe reserve, so your available money is not deducted twice.</p><form data-form="paytithe"><label class="f">Amount paid<input name="amount" inputmode="decimal" value="' + toIn(T.owed) + '"></label><p class="err"></p><button class="btn primary block" type="submit">Record payment</button></form><p class="small muted">Total set aside: ' + P(T.accrued) + ' · Paid: ' + P(T.paid) + '</p>'})); break;
+    }
+    case 'funding': openSheet(() => ({title:'Next allowance or payday',html:'<p class="small muted">We split your unreserved money across the days before this date.</p><form data-form="funding"><label class="f">Next funding date<input type="date" name="fd" min="' + C.addDays(C.todayStr(),1) + '" value="' + esc(S.settings.fundingDate) + '"></label><p class="err"></p><button class="btn primary block" type="submit">Update daily budget</button></form>'})); break;
     case 'nav': ui.route = d.r; render(); window.scrollTo(0, 0); break;
     case 'sub': if (d.go) ui.route = d.go; ui.sub[d.k] = d.v; render(); window.scrollTo(0, 0); break;
     case 'close': closeSheet(); break;
@@ -512,14 +539,15 @@ function act(a, d, el) {
     case 'fclear': ui.f = { q: '', type: '', cat: '', tag: '', from: '', to: '' }; render(); break;
     case 'anmode': ui.an = { mode: d.v, off: 0 }; render(); break;
     case 'annav': ui.an.off += +d.n; render(); break;
+    case 'calmode': ui.calMode = d.v; render(); break;
     case 'calnav': ui.cal = C.addMonths(ui.cal, +d.n); render(); break;
     case 'caltoday': ui.cal = C.todayStr().slice(0, 7); ui.sel = C.todayStr(); render(); break;
     case 'day': ui.sel = d.d; if (ui.route === 'calendar') render(); openSheet(dayBuild(d.d)); break;
     case 'confirm': {
-      const dt = d.key.split('@')[1], r = C.resolveDay(S, dt).find(x => x.key === d.key); if (!r || r.done) break;
+      const dt = d.key.split('@')[1], r = C.resolveDay(S, dt).find(x => x.key === d.key); if (!r || r.done || r.computed || !r.active) break;
       const tx = C.txFromPlan(S, r, C.nowTime()); const e = recordTx(tx, 'Recorded ' + r.title); if (e) toast(e); break; }
     case 'confirmall': {
-      const L = C.resolveDay(S, d.d).filter(r => r.kind === 'money' && r.active && !r.done); const added = [];
+      const L = C.resolveDay(S, d.d).filter(r => r.kind === 'money' && r.active && !r.done && !r.computed); const added = [];
       for (const r of L) { const tx = C.txFromPlan(S, r, C.nowTime()); const err = C.checkTxs(S, S.transactions.concat(added, [tx]), tx); if (err) { toast(err); break; } added.push(tx); }
       if (added.length) { S.transactions.push(...added); save(); toast('Recorded ' + added.length + ' planned items', () => { const ids = new Set(added.map(t => t.id)); S.transactions = S.transactions.filter(t => !ids.has(t.id)); save(); }); } break; }
     case 'itemnew': openSheet(itemBuild({ date: d.d }), ui.sheet && !$('#sheet').hidden && ui.live ? ui.sheet : null); break;
