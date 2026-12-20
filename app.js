@@ -105,9 +105,9 @@ function viewHome() {
   if (warn.length) h += '<div class="compact-warnings"><span class="warning-symbol">!</span><div class="grow">' + warn.join('') + '</div></div>';
   h += '<section class="card wallet-card"><div class="wallet-top"><div><div class="small muted">Available balance</div><b class="wallet-amount ' + (B.available < 0 ? 'neg' : '') + '">' + P(B.available) + '</b></div><button class="chip pri" data-act="newtx" data-t="income">+ Income</button></div>' +
     '<div class="wallet-row"><span>Protected savings</span><strong>' + P(B.protectedSavings) + '</strong></div><div class="wallet-row"><span>Tithes set aside <small>(' + S.settings.tithePct + '%)</small></span><div class="row"><strong>' + P(B.owed) + '</strong>' + (B.owed ? '<button class="chip tithe-pay" data-act="paytithe">Pay</button>' : '') + '</div></div>' +
-    '<details class="budget-detail"><summary>How my daily budget is calculated</summary><div class="wallet-row"><span>Total recorded money</span><b>' + P(B.bal.total) + '</b></div><div class="wallet-row"><span>Goals + unpaid tithes</span><b>' + P(B.protectedSavings+B.owed) + '</b></div><div class="wallet-row"><span>Remaining essentials</span><b>' + P(B.reserved) + '</b></div><div class="wallet-row"><span>Extra reserve &amp; buffer</span><b>' + P(B.manual+B.buffer) + '</b></div><div class="wallet-row"><span>Tomorrow’s estimated limit</span><b>' + (B.tomorrow == null ? '—' : P(B.tomorrow)) + '</b></div><button class="text-link" data-act="funding">Change budget period</button></details></section>';
+    '<button class="payday-link" data-act="payday">Allocate income <span>›</span></button><details class="budget-detail"><summary>How my daily budget is calculated</summary><div class="wallet-row"><span>Total recorded money</span><b>' + P(B.bal.total) + '</b></div><div class="wallet-row"><span>Goals + unpaid tithes</span><b>' + P(B.protectedSavings+B.owed) + '</b></div><div class="wallet-row"><span>Remaining essentials</span><b>' + P(B.reserved) + '</b></div><div class="wallet-row"><span>Extra reserve &amp; buffer</span><b>' + P(B.manual+B.buffer) + '</b></div><div class="wallet-row"><span>Tomorrow’s estimated limit</span><b>' + (B.tomorrow == null ? '—' : P(B.tomorrow)) + '</b></div><button class="text-link" data-act="funding">Change budget period</button></details></section>';
   h += '<section class="card capture"><div class="card-h"><h3>Quick expense</h3><button class="text-link" data-act="newtx" data-t="expense">Details</button></div><form data-form="quick" autocomplete="off"><div class="quick"><input id="qi" name="q" placeholder="250 biglaang kape" enterkeyhint="done" autocapitalize="none" aria-label="Quick expense"><button class="btn primary add-button" type="submit" aria-label="Record transaction">+</button></div></form><div class="small muted capture-tip">Amount + description. Start with + for income.</div><details class="preset-detail"><summary>Quick presets</summary><div class="scroll">' + S.settings.presets.map((p,i)=>'<button class="chip" data-act="preset" data-i="' + i + '">' + esc(p.label) + ' ' + P(p.amount) + '</button>').join('') + '</div></details></section>';
-  if (g && gs) h += '<section class="card main-goal"><div class="goal-head"><div><div class="small muted">My main goal</div><h2>' + esc(g.name) + '</h2></div><div class="goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5h4M11 18.5h2"/></svg></div></div><div class="goal-money"><strong>' + P(gs.saved) + '</strong>' + (gs.tgt ? '<span> / ' + P(gs.tgt) + '</span>' : '') + '</div>' + (gs.tgt ? bar(gs.pct) + '<div class="row between small muted"><span>' + P(gs.remaining) + ' to go</span><span>' + Math.round(gs.pct) + '%</span></div>' : '') + '<div class="goal-footer"><button class="btn primary grow" data-act="goalmove" data-id="' + esc(g.id) + '" data-dir="in">+ Save money</button><button class="text-link" data-act="sub" data-k="goals" data-v="goals" data-go="goals">All goals ›</button></div></section>';
+  if (g && gs) h += '<section class="card main-goal"><div class="goal-head"><div><div class="small muted">My main goal</div><h2>' + esc(g.name) + '</h2></div><div class="goal-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5h4M11 18.5h2"/></svg></div></div><div class="goal-money"><strong>' + P(gs.saved) + '</strong>' + (gs.tgt ? '<span> / ' + P(gs.tgt) + '</span>' : '') + '</div>' + (gs.tgt ? bar(gs.pct) + '<div class="row between small muted"><span>' + P(gs.remaining) + ' to go</span><span>' + Math.round(gs.pct) + '%</span></div>' + (gs.required ? '<div class="small muted" style="margin-top:7px">Target pace: '+P(gs.required)+'/month</div>' : '') : '') + '<div class="goal-footer"><button class="btn primary grow" data-act="goalmove" data-id="' + esc(g.id) + '" data-dir="in">+ Save money</button><button class="text-link" data-act="sub" data-k="goals" data-v="goals" data-go="goals">All goals ›</button></div></section>';
   h += '<section class="card commute-card"><div class="row between"><div><h3>Commute to iPhone</h3><div class="small muted">' + n + (n===1?' trip · ':' trips · ') + P(avoided) + ' avoided</div></div><button class="chip pri" data-act="commutelog">+ Log trip</button></div><div class="mini-challenge">' + Array.from({length:32},(_,i)=>'<i class="' + (i<filled?'on':'') + '">' + (i<filled?'✓':'') + '</i>').join('') + '</div><div class="row between"><span class="small muted">' + filled + '/32 commutes</span><button class="text-link" data-act="sub" data-k="goals" data-v="commute" data-go="goals">View challenge ›</button></div></section>';
   const txs = (C.idx(S).bd[td] || []).slice().reverse().sort((a,b)=>(b.time||'').localeCompare(a.time||''));
   h += card('Today’s activity', txs.length ? txs.slice(0,5).map(txRow).join('') : '<div class="small muted">Nothing recorded today.</div>', '<button class="text-link" data-act="nav" data-r="tx">All logs ›</button>');
@@ -276,6 +276,7 @@ function viewSettings() {
   h += card('Budget', '<form data-form="setavail"><label class="f">Current unprotected money<input name="v" inputmode="decimal" placeholder="' + esc(toIn(B.available) || '0') + '" autocomplete="off"></label><p class="err"></p><button class="btn block" type="submit">Set available money</button><div class="small muted" style="margin-top:6px">Adjusts your starting balance so Available matches what you really have. Do not include protected savings or unpaid tithes.</div></form><hr>' +
     '<form data-form="budget"><label class="f">Recurring schedule starts<input type="date" name="start" value="' + esc(S.meta.start) + '"></label><label class="f">Next funding date<input type="date" name="fd" value="' + esc(st.fundingDate) + '"></label>' + f('Starting balance', 'sb', toIn(st.startBalance), '0') + f('Extra reserved amount (not on your schedule)', 'mr', toIn(st.manualReserve)) + f('Emergency buffer', 'buf', toIn(st.buffer)) +
     '<label class="ck"><input type="checkbox" name="ar"' + (st.autoReserve ? ' checked' : '') + '>Reserve scheduled essential expenses automatically</label><label class="f">Tithe percentage of eligible income<input name="tp" inputmode="decimal" value="' + st.tithePct + '"></label><details><summary>Which income receives tithes?</summary><p class="small muted">All income is included by default. Uncheck categories to exclude. Changes recalculate the reserve on recorded income, including earlier records.</p>' + st.incomeCats.map(c => '<label class="ck"><input type="checkbox" name="tc" value="' + esc(c) + '"' + (C.titheEligible(S,c) ? ' checked' : '') + '>' + esc(c) + '</label>').join('') + '</details><label class="f">Main savings goal<select name="mg">' + opts(S.goals.map(g => [g.id, g.name]), st.mainGoalId) + '</select></label><p class="err"></p><button class="btn primary block" type="submit">Save budget settings</button></form>');
+  h += foldCard('Payday allocation rules', paydaySettings());
   h += foldCard('Default amounts', '<form data-form="defaults">' + [['food', 'School food per school day'], ['coffee', 'Homemade coffee per day'], ['fare', 'Commute fare'], ['joy', 'JoyRide fare (challenge alternative)'], ['marikina', 'Commute to Marikina'], ['moto', 'Motorcycle taxi'], ['allowHi', 'Allowance Mon\u2013Thu'], ['allowLo', 'Allowance Fri\u2013Sat'], ['work', 'Work income per live'], ['bazaarRate', 'Bazaar pay per working day'], ['emergency', 'Monthly emergency allocation']].map(([k, l]) => f(l, k, toIn(r[k]))).join('') + '<p class="err"></p><button class="btn primary block" type="submit">Save defaults</button><div class="small muted" style="margin-top:6px">Updates every scheduled item that uses these amounts.</div></form>');
   const order = [1, 2, 3, 4, 5, 6, 0], rec = S.items.filter(i => !i.date);
   let sch = '';
@@ -317,7 +318,7 @@ function txBuild(tx, pre) {
       '<div class="ex"' + (type === 'expense' ? '' : ' hidden') + '><label class="f">Spending tag<select name="tag">' + opts(C.TAGS, t.tag, 'No tag') + '</select></label></div>' +
       '<label class="f">Linked scheduled event<select name="link">' + (tx ? linkOptions(t.date, type, t.planKey || '') : linkOptions(t.date, type, 'auto')) + '</select></label></div>' +
       '<div class="grid2" style="margin:0"><label class="f">Date<input type="date" name="date" value="' + t.date + '"></label><label class="f">Time<input type="time" name="time" value="' + esc(t.time || '') + '"></label></div>' +
-      '<div class="small muted" style="margin-bottom:10px">Available to spend: ' + P(B.available) + '</div><p class="err"></p>' +
+      '<div class="small muted" style="margin-bottom:10px">Available to spend: ' + P(B.available) + '</div>' + (tx && tx.type==='income' && !tx.allocatedAt && !S.transactions.some(x=>x.allocSource===tx.id) ? '<button type="button" class="btn ghost block" style="margin-bottom:10px" data-act="allocate" data-id="'+esc(tx.id)+'">Allocate this income</button>' : tx && tx.type==='income' && tx.allocatedAt ? '<p class="small muted">Already allocated to goals.</p>' : '') + '<p class="err"></p>' +
       '<div class="row"><button class="btn primary grow" type="submit">' + (tx ? 'Save changes' : 'Save') + '</button>' + (tx ? '<button type="button" class="btn danger" data-act="txdel" data-id="' + tx.id + '">Delete</button>' : '') + '</div></form>';
     return { title: tx ? 'Edit transaction' : 'New transaction', html };
   };
@@ -351,14 +352,101 @@ function goalBuild(id) {
   };
 }
 
+/* ---------- payday allocator ---------- */
+function paydayOptions(fd) {
+  const num=k=>{const t=String(fd.get(k)??'').trim();return t===''?0:Number(t);};
+  const raw=String(fd.get('business')||'').trim();
+  return {business:raw?C.parseMoney(raw):0,rates:{phone:num('phone'),emergency:num('emergency'),kit:num('kit')},extraId:fd.get('extraId')||'',extraPct:num('extraPct')};
+}
+function paydayPreview(tx, options) {
+  const A=C.allocPlan(S,tx,options,C.todayStr());
+  if(A.error)return '<div class="compact-warnings">'+esc(A.error)+'</div>';
+  const amountRow=(label,val,cls='')=>'<div class="alloc-row"><span>'+esc(label)+'</span><strong class="'+cls+'">'+P(val)+'</strong></div>';
+  let h='<div class="alloc-breakdown">'+amountRow('Income received',tx.amount)+amountRow('Tithes (already set aside)',A.tithe)+
+    (A.obligations?amountRow('Current reserves for essentials / buffer',A.obligations):'')+
+    amountRow('Amount used for percentage split',A.base)+'<hr>'+
+    A.rows.map(r=>r.amount||r.key==='phone'||r.key==='emergency'||r.key==='kit'?amountRow(r.goal.name,r.amount,'pos'):'').join('')+
+    '</div><div class="alloc-results"><div><span>Set aside now</span><b>'+P(A.total)+'</b></div><div><span>Income not transferred</span><b>'+P(A.spending)+'</b></div></div>'+
+    '<div class="alloc-safe"><span>Safe to spend today after allocation</span><strong>'+P(A.dailyAfter)+'</strong></div>';
+  if (A.required!==null) h+='<div class="small muted" style="margin:8px 0">iPhone target after this transfer: '+P(A.required)+'/month needed.</div>';
+  if(A.redirected>0)h+='<div class="small muted">Commuter kit is funded or capped; '+P(A.redirected)+' was redirected toward iPhone (up to its target).</div>';
+  if(A.net>A.cap)h+='<div class="compact-warnings" style="margin-top:8px">Some of this income is already needed for spending or protected obligations. Suggestions use only '+P(A.cap)+' of unreserved cash.</div>';
+  if(A.fundingMissing)h+='<div class="small muted" style="margin:8px 0">Set your next funding date for a more reliable essential-expense estimate.</div>';
+  return h;
+}
+function paydayBuild(id) {
+  return ()=>{
+    const t=S.transactions.find(x=>x.id===id&&x.type==='income');
+    if(!t)return {title:'Payday allocator',html:empty('This income no longer exists.')};
+    if(t.allocatedAt||S.transactions.some(x=>x.allocSource===id))return {title:'Payday allocator',html:empty('Already allocated. Edit the individual savings transfers in Activity if needed.')};
+    const profile=C.allocProfile(t), r=C.allocRates(S,profile), g=C.allocationGoals(S), excluded=Object.values(g).map(x=>x.id);
+    const pctField=(key,label,value)=>'<label class="alloc-pct"><span>'+esc(label)+'</span><div class="pct-input"><input type="number" name="'+key+'" inputmode="decimal" min="0" max="100" step="0.01" value="'+esc(value)+'" aria-label="'+esc(label)+' percentage"><span>%</span></div></label>';
+    const extraGoals=S.goals.filter(x=>!excluded.includes(x.id));
+    const h='<div class="payday-top"><div class="small muted">'+esc(t.desc||t.category)+' · '+dayLabel(t.date)+'</div><div class="payday-big">'+P(t.amount)+'</div><div class="small">Income recorded · no extra income will be added</div></div>'+
+      '<form data-form="allocate" data-income="'+esc(id)+'"><input type="hidden" name="id" value="'+esc(id)+'">'+
+      '<label class="f">Allocation preset<select name="profile">'+opts(Object.entries(C.ALLOC_PROFILES),profile)+'</select></label>'+
+      '<label class="f">La Galeria capital (optional)<input name="business" inputmode="decimal" placeholder="0" value=""></label>'+
+      '<div class="small muted" style="margin:0 0 10px">Percentages use unreserved money after tithes, capital and essentials. Suggestions are rounded to whole pesos when practical.</div>'+
+      pctField('phone',g.phone.name,r.phone)+pctField('emergency',g.emergency.name,r.emergency)+pctField('kit',g.kit.name,r.kit)+
+      (extraGoals.length?'<details class="alloc-extra"><summary>Allocate to another goal</summary><label class="f">Goal<select name="extraId">'+opts(extraGoals.map(x=>[x.id,x.name]),'','Choose a goal')+'</select></label>'+pctField('extraPct','Additional goal',0)+'</details>':'')+
+      '<div id="alloc-preview" class="alloc-preview">'+paydayPreview(t,{rates:r,business:0,extraId:'',extraPct:0})+'</div>'+
+      '<p class="err"></p><button class="btn primary block" type="submit">Confirm allocation</button><button type="button" class="btn ghost block" style="margin-top:8px" data-act="close">Not now</button>'+
+      '<div class="small muted" style="margin-top:8px">Income not transferred may include money already spent or reserved. If you already saved from this income manually, skip it. Tithes were reserved when income was recorded.</div></form>';
+    return {title:'Allocate this income',html:h,live:false};
+  };
+}
+function paydayList() {
+  const all=S.transactions.filter(t=>t.type==='income'&&t.date<=C.todayStr()).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+  const list=all.filter(t=>!t.allocatedAt&&!S.transactions.some(x=>x.allocSource===t.id));
+  return {title:'Payday allocator',html:'<p class="small muted">Choose a recorded income to split into goals. The app never adds income twice.</p>'+
+    (list.length?list.slice(0,60).map(t=>'<div class="li"><div class="grow">'+esc(t.desc||t.category)+'<div class="small muted">'+dayLabel(t.date)+' · '+P(t.amount)+'</div></div><button class="chip pri" data-act="allocate" data-id="'+esc(t.id)+'">Allocate</button></div>').join(''):empty('No unallocated income. Record new income first.'))+
+    '<button class="btn ghost block" style="margin-top:12px" data-act="newtx" data-t="income">+ Record new income</button>'};
+}
+function showPayday(id) {
+  // Keep a calendar day as the return view when recording planned income.
+  const prev=ui.sheet&&!$('#sheet').hidden&&ui.live?ui.sheet:null;
+  openSheet(paydayBuild(id),prev);
+}
+function paydaySettings() {
+  const fields=Object.keys(C.ALLOC_PROFILES).map(p=>{
+    const r=C.allocRates(S,p);
+    return '<h3 style="margin:14px 0 8px">'+esc(C.ALLOC_PROFILES[p])+'</h3>'+
+      ['phone','emergency','kit'].map((k,i)=>'<label class="alloc-pct"><span>'+['iPhone','Emergency fund','Commuter kit'][i]+'</span><div class="pct-input"><input type="number" inputmode="decimal" min="0" max="100" step="0.01" name="'+p+'-'+k+'" value="'+esc(r[k])+'" aria-label="'+esc(C.ALLOC_PROFILES[p]+' '+k)+'"><span>%</span></div></label>').join('');
+  }).join('');
+  return '<form data-form="allocrules"><p class="small muted">These percentages are suggestions for the amount remaining after tithes, capital and essential obligations. Unassigned money stays available.</p>'+fields+
+    '<label class="ck" style="margin-top:15px"><input type="checkbox" name="kitdone"'+(S.settings.allocKitDone?' checked':'')+'>My commuter kit is already complete — redirect its suggested savings to iPhone</label><p class="err"></p><button class="btn primary block" type="submit">Save allocation defaults</button></form>';
+}
+
 /* ---------- form handlers ---------- */
 function recordTx(tx, label) {
   const err = C.checkTxs(S, S.transactions.concat([tx]), tx); if (err) return err;
   S.transactions.push(tx); save();
-  toast(label, () => { S.transactions = S.transactions.filter(t => t.id !== tx.id); save(); });
+  toast(label, () => { if(S.transactions.some(t=>t.allocSource===tx.id)){toast('Undo or delete the linked savings transfers first.');return;} S.transactions = S.transactions.filter(t => t.id !== tx.id); save(); });
+  if(tx.type==='income') showPayday(tx.id);
   return null;
 }
 const forms = {
+  allocate(fd) {
+    const id=fd.get('id'), tx=S.transactions.find(t=>t.id===id), A=C.allocPlan(S,tx,paydayOptions(fd),C.todayStr());
+    if(A.error)return A.error;
+    const positive=A.rows.filter(r=>r.amount>0);
+    const newGoals=positive.filter(r=>!S.goals.some(g=>g.id===r.goal.id)).map(r=>r.goal);
+    const added=positive.map(r=>C.makeTx(S,{type:'savings_in',amount:r.amount,goalId:r.goal.id,allocSource:id,desc:'Payday allocation · '+(tx.desc||tx.category)}));
+    const next=S.transactions.concat(added);
+    const e=C.checkTxs(S,next,added[0]);if(e)return e;
+    S.goals.push(...newGoals); S.transactions=next; tx.allocatedAt=new Date().toISOString();
+    closeSheet();save();
+    toast('Allocated '+P(A.total),()=>{const ids=new Set(added.map(t=>t.id)); const next=S.transactions.filter(t=>!ids.has(t.id)); const e=C.checkTxs(S,next,null);if(e){toast(e);return;}S.transactions=next;const original=S.transactions.find(t=>t.id===id);if(original)delete original.allocatedAt;save();}); 
+  },
+  allocrules(fd) {
+    const rules={};
+    for(const p of Object.keys(C.ALLOC_PROFILES)){
+      const r={};for(const k of ['phone','emergency','kit'])r[k]=Number(fd.get(p+'-'+k)||0);
+      if(Object.values(r).some(v=>!Number.isFinite(v)||v<0||v>100)||Object.values(r).reduce((a,b)=>a+b,0)>100.000001)return 'Each preset must total 100% or less.';
+      rules[p]=r;
+    }
+    S.settings.allocRates=rules;S.settings.allocKitDone=!!fd.get('kitdone');save();toast('Allocation defaults saved.');
+  },
   quick(fd, f) {
     const text = String(fd.get('q') || '').trim(), now = Date.now();
     if (ui.lock || (ui.lastQ && ui.lastQ.t === text && now - ui.lastQ.at < 2500)) return;
@@ -369,7 +457,7 @@ const forms = {
     ui.lastQ = { t: text, at: now };
     const e = recordTx(tx, (p.type === 'income' ? 'Income ' : '') + P(p.amount) + ' \u00b7 ' + p.category);
     if (e) toast(e);
-    const q = $('#qi'); if (q) { q.value = ''; q.focus(); }
+    const q = $('#qi'); if (q) { q.value = ''; if(p.type!=='income')q.focus(); }
   },
   tx(fd, f) {
     const id = fd.get('id'), type = fd.get('type'), amount = C.parseMoney(fd.get('amount')), date = fd.get('date'), time = fd.get('time') || '12:00';
@@ -380,6 +468,8 @@ const forms = {
     const tx = old ? Object.assign({}, old) : C.makeTx(S, {});
     const cat = sav ? '' : fd.get('category');
     if (!sav && !cat) return 'Choose a category.';
+    if(old && old.type==='income' && S.transactions.some(t=>t.allocSource===id) && (type!==old.type||amount!==old.amount||cat!==old.category)) return 'Delete the linked payday savings transfers before changing this income amount, type or category.';
+    if(old && old.type==='income' && (type!==old.type||amount!==old.amount||cat!==old.category)) delete tx.allocatedAt;
     Object.assign(tx, { type, amount, date, time, desc: String(fd.get('desc') || '').trim(), category: cat, tag: type === 'expense' ? (fd.get('tag') || '') : '', goalId: sav ? fd.get('goal') : '' });
     if (!tx.desc) tx.desc = sav ? (type === 'savings_in' ? 'Deposit' : 'Withdrawal') : cat;
     if (sav) { tx.planKey = ''; tx.planAmt = 0; tx.planEss = false; }
@@ -392,7 +482,7 @@ const forms = {
     }
     const next = old ? S.transactions.map(t => t.id === id ? tx : t) : S.transactions.concat([tx]);
     const err = C.checkTxs(S, next, tx); if (err) return err;
-    S.transactions = next; closeSheet(); save(); toast(old ? 'Transaction updated' : 'Saved ' + P(amount));
+    S.transactions = next; closeSheet(); save(); toast(old ? 'Transaction updated' : 'Saved ' + P(amount)); if(!old && tx.type==='income')showPayday(tx.id);
   },
   item(fd) {
     const isNew = fd.get('isnew') === '1', id = fd.get('id'), date = fd.get('date'), kind = fd.get('kind'), title = String(fd.get('title') || '').trim();
@@ -515,6 +605,8 @@ function exportData() {
 }
 function act(a, d, el) {
   switch (a) {
+    case 'payday': openSheet(paydayList); break;
+    case 'allocate': showPayday(d.id); break;
     case 'paytithe': {
       const T = C.titheSummary(S);
       if (T.owed <= 0) break;
@@ -529,8 +621,8 @@ function act(a, d, el) {
     case 'preset': { const p = S.settings.presets[+d.i]; if (!p || ui.lock) break; ui.lock = true; setTimeout(() => { ui.lock = false; }, 700); const tx = C.makeTx(S, { type: 'expense', amount: p.amount, desc: p.label, category: p.category }); C.autoLink(S, tx); const e = recordTx(tx, p.label + ' ' + P(p.amount)); if (e) toast(e); break; }
     case 'newtx': { const pre = { type: d.t }; if (d.d) pre.date = d.d; if (d.amt) pre.amount = +d.amt; openSheet(txBuild(null, pre), ui.sheet && !$('#sheet').hidden && ui.live ? ui.sheet : null); break; }
     case 'txedit': { const t = S.transactions.find(x => x.id === d.id); if (t) openSheet(txBuild(t), ui.sheet && !$('#sheet').hidden && ui.live ? ui.sheet : null); break; }
-    case 'txdel': { const after = ui.back, id = d.id; const next = S.transactions.filter(t => t.id !== id); const err = C.checkTxs(S, next, null); if (err) { toast(err); break; }
-      confirmBox('Delete this transaction? Balances and summaries will be recalculated.', 'Delete', () => { S.commutes.forEach(c => { if (c.txId === id) c.txId = ''; }); S.transactions = S.transactions.filter(t => t.id !== id); save(); toast('Deleted'); }, after); break; }
+    case 'txdel': { const after = ui.back, id = d.id; if(S.transactions.some(t=>t.allocSource===id)){toast('Delete the linked payday transfers first.');break;} const next = S.transactions.filter(t => t.id !== id); const err = C.checkTxs(S, next, null); if (err) { toast(err); break; }
+      confirmBox('Delete this transaction? Balances and summaries will be recalculated.', 'Delete', () => { S.commutes.forEach(c => { if (c.txId === id) c.txId = ''; }); const old=S.transactions.find(t=>t.id===id); S.transactions = S.transactions.filter(t => t.id !== id); if(old&&old.allocSource&&!S.transactions.some(t=>t.allocSource===old.allocSource)){const src=S.transactions.find(t=>t.id===old.allocSource);if(src)delete src.allocatedAt;} save(); toast('Deleted'); }, after); break; }
     case 'txtype': { const f = el.closest('form'), v = d.v; f.dataset.type = v; f.elements.type.value = v; f.querySelectorAll('#tseg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
       const sav = v === 'savings_in' || v === 'savings_out'; f.querySelector('.sv').hidden = !sav; f.querySelector('.nsv').hidden = sav; f.querySelector('.ex').hidden = v !== 'expense';
       if (!sav) { f.elements.category.innerHTML = catOptions(v, ''); f.elements.link.innerHTML = linkOptions(f.elements.date.value, v, 'auto'); } break; }
@@ -549,7 +641,7 @@ function act(a, d, el) {
     case 'confirmall': {
       const L = C.resolveDay(S, d.d).filter(r => r.kind === 'money' && r.active && !r.done && !r.computed); const added = [];
       for (const r of L) { const tx = C.txFromPlan(S, r, C.nowTime()); const err = C.checkTxs(S, S.transactions.concat(added, [tx]), tx); if (err) { toast(err); break; } added.push(tx); }
-      if (added.length) { S.transactions.push(...added); save(); toast('Recorded ' + added.length + ' planned items', () => { const ids = new Set(added.map(t => t.id)); S.transactions = S.transactions.filter(t => !ids.has(t.id)); save(); }); } break; }
+      if (added.length) { S.transactions.push(...added); save(); toast('Recorded ' + added.length + ' planned items', () => { const ids = new Set(added.map(t => t.id)); if(S.transactions.some(t=>ids.has(t.allocSource))){toast('Undo or delete the linked savings transfers first.');return;} S.transactions = S.transactions.filter(t => !ids.has(t.id)); save(); }); const income=added.filter(t=>t.type==='income'); if(income.length===1)showPayday(income[0].id); else if(income.length>1)openSheet(paydayList, ui.sheet); } break; }
     case 'itemnew': openSheet(itemBuild({ date: d.d }), ui.sheet && !$('#sheet').hidden && ui.live ? ui.sheet : null); break;
     case 'itemedit': openSheet(itemBuild({ id: d.id, date: d.d || null }), ui.sheet && !$('#sheet').hidden && ui.live ? ui.sheet : null); break;
     case 'itemcancel': { S.overrides[d.d] = S.overrides[d.d] || {}; const o = S.overrides[d.d][d.id] = S.overrides[d.d][d.id] || {}; o.cancelled = !o.cancelled; if (!o.cancelled && Object.keys(o).length === 1) delete S.overrides[d.d][d.id]; save(); break; }
@@ -586,11 +678,15 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  const f=t.closest&&t.closest('form[data-form=allocate]');
+  if(f && t.name!=='profile'){const tx=S.transactions.find(x=>x.id===f.dataset.income);const out=$('#alloc-preview');if(out)out.innerHTML=paydayPreview(tx,paydayOptions(new FormData(f)));return;}
   if (t.id === 'fq') { ui.f.q = t.value; ui.limit = 150; $('#txlist').innerHTML = txListHtml(); }
   else if (t.id === 'afp') { const v = C.parseMoney(t.value); $('#afr').innerHTML = affordResult(isNaN(v) ? 0 : v); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  const f=t.closest&&t.closest('form[data-form=allocate]');
+  if(f){if(t.name==='profile'){const r=C.allocRates(S,t.value);for(const k of ['phone','emergency','kit'])f.elements[k].value=r[k];}const tx=S.transactions.find(x=>x.id===f.dataset.income);const out=$('#alloc-preview');if(out)out.innerHTML=paydayPreview(tx,paydayOptions(new FormData(f)));return;}
   if (t.dataset.f) { ui.f[t.dataset.f] = t.value; ui.limit = 150; render(); }
   else if (t.dataset.actChange === 'kind') { const f = t.closest('form'); f.dataset.kind = t.value; }
   else if (t.dataset.bzmove) { const from = t.dataset.bzmove, to = t.value; if (C.DATE_RE.test(to)) { S.bazaar = S.bazaar.filter(x => x !== from); if (!S.bazaar.includes(to)) S.bazaar.push(to); S.bazaar.sort(); save(); } }

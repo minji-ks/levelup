@@ -83,7 +83,7 @@ function defaultState(today) {
     v: 1, __rev: 0,
     meta: { start: today < '2027-01-04' ? '2027-01-04' : today, lastBackup: null },
     settings: {
-      startBalance: 0, fundingDate: '', manualReserve: 0, buffer: 0, autoReserve: true, tithePct: 10, titheExcludedCats: [], mainGoalId: 'g-iphone',
+      startBalance: 0, fundingDate: '', manualReserve: 0, buffer: 0, autoReserve: true, tithePct: 10, titheExcludedCats: [], allocRates: JSON.parse(JSON.stringify(ALLOC_DEFAULTS)), allocKitDone: false, mainGoalId: 'g-iphone',
       refs, workCats: ['Bazaar', 'TikTok live'], incomeCats: INCOME_CATS.slice(), expenseCats: EXPENSE_CATS.slice(),
       presets: [
         { label: 'Commute', amount: 5000, category: 'Transportation' }, { label: 'JoyRide', amount: 12500, category: 'Transportation' },
@@ -101,7 +101,7 @@ function defaultState(today) {
         Subscriptions: ['netflix', 'spotify', 'subscription', 'canva', 'capcut', 'icloud', 'youtube']
       },
       tagKeywords: { unexpected: ['biglaan', 'biglaang', 'unexpected', 'emergency'], convenience: ['tinamad', 'convenience', 'nagpadeliver', 'delivery'], impulse: ['impulse', 'naimpulse', 'trip lang', 'nagcrave', 'crave'] },
-      incomeKeywords: { Allowance: ['allowance', 'baon'], Bazaar: ['bazaar'], 'TikTok live': ['live', 'tiktok'], Gifts: ['gift', 'regalo', 'aguinaldo'], 'Extra income': ['extra', 'freelance', 'project'] }
+      incomeKeywords: { Allowance: ['allowance', 'baon'], Bazaar: ['bazaar'], 'TikTok live': ['live', 'tiktok'], Gifts: ['gift', 'regalo', 'aguinaldo', 'christmas'], 'Extra income': ['extra', 'freelance', 'project'] }
     },
     items, overrides: {}, bazaar: [], transactions: [], commutes: [],
     goals: [
@@ -135,6 +135,7 @@ function hydrate(o) {
   const d = defaultState(o.meta && o.meta.start || todayStr());
   const s = Object.assign({}, d, o);
   s.settings = Object.assign({}, d.settings, o.settings);
+  s.settings.allocRates = Object.fromEntries(Object.keys(ALLOC_DEFAULTS).map(k => [k, Object.assign({}, ALLOC_DEFAULTS[k], ((o.settings||{}).allocRates||{})[k]||{})]));
   s.settings.refs = Object.assign({}, d.settings.refs, (o.settings || {}).refs);
   s.meta = Object.assign({}, d.meta, o.meta);
   s.overrides = o.overrides || {};
@@ -269,6 +270,78 @@ function budget(S, today) {
   return { bal: b, available: b.available, protectedSavings: b.protectedSavings, reserved, manual, owed, buffer, poolNow, days, valid, fundingMissing: !valid,
     spentToday, original, remaining, safe, tomorrow, shortfall: poolNow < 0 ? -poolNow : 0, upcoming };
 }
+/* Payday planning is a preview only. Income has already been recorded, and
+   allocation creates internal goal transfers, never extra income or spending. */
+const ALLOC_PROFILES = {gift:'Gifts / Christmas money', work:'Work income', allowance:'School allowance'};
+const ALLOC_DEFAULTS = {
+  gift:{phone:55.56, emergency:11.11, kit:33.33},
+  work:{phone:33.33, emergency:11.11, kit:0},
+  allowance:{phone:0, emergency:0, kit:0}
+};
+function allocProfile(tx) {
+  return tx.category==='Allowance' ? 'allowance' : tx.category==='Gifts' || /christmas|aguinaldo|regalo|gift/i.test(tx.desc||'') ? 'gift' : 'work';
+}
+function allocRates(S, profile) {
+  return Object.assign({}, ALLOC_DEFAULTS[profile] || ALLOC_DEFAULTS.work, (S.settings.allocRates||{})[profile]||{});
+}
+function allocationGoals(S) {
+  const get=(id,names,def)=>S.goals.find(g=>g.id===id)||S.goals.find(g=>names.includes(g.name.trim().toLowerCase()))||def;
+  const phone=S.goals.find(g=>g.id==='g-iphone')||S.goals.find(g=>/iphone/i.test(g.name))||{id:'g-iphone', name:'iPhone Before 22', target:3000000, deadline:'2027-07-06',priority:1};
+  return {
+    phone,
+    emergency:get('g-emergency',['emergency fund','emergency'],{id:'g-emergency',name:'Emergency Fund',target:0,deadline:'',priority:1}),
+    kit:get('g-commuter',['commuter kit','commuter essentials','commuter starter kit'],{id:'g-commuter',name:'Commuter Kit',target:110000,deadline:'',priority:2}),
+    business:get('g-business',['la galeria capital','business capital','la galeria'],{id:'g-business',name:'La Galeria Capital',target:0,deadline:'',priority:1})
+  };
+}
+function allocPlan(S, tx, options, today) {
+  if (!tx || tx.type!=='income') return {error:'Select a recorded income.'};
+  if (tx.allocatedAt || S.transactions.some(t=>t.allocSource===tx.id)) return {error:'This income has already been allocated.'};
+  if (tx.date>today) return {error:'Allocate income only after receiving it.'};
+  const {business=0, rates={}, extraId='', extraPct=0}=options;
+  const pcts=[rates.phone,rates.emergency,rates.kit,extraPct];
+  if (pcts.some(v=>!Number.isFinite(v)||v<0||v>100)||pcts.reduce((s,v)=>s+v,0)>100.000001) return {error:'Savings percentages must add up to 100% or less.'};
+  const B=budget(S,today), tithe=titheFor(S,tx.amount,tx.category), net=tx.amount-tithe;
+  const cap=Math.min(net,Math.max(0,B.poolNow)), goals=allocationGoals(S);
+  if (!Number.isInteger(business)||business<0||business>cap) return {error:'Business capital must fit the unreserved amount: '+peso(cap)+'.'};
+  const base=cap-business, netAfter=net-business;
+  const saved=g=>Math.max(0,B.bal.goals[g.id]||0);
+  const remaining=g=>g.target>0?Math.max(0,g.target-saved(g)):Infinity;
+  // For everyday transfers, suggest whole pesos on larger amounts. Keep
+  // exact centavos for smaller amounts and ensure the total never exceeds cash.
+  const unit=base>=10000?100:1;
+  const requests=pcts.map(p=>Math.round(base*p/100/unit)*unit);
+  let delta=base-requests.reduce((s,v)=>s+v,0);
+  if (delta<0) {
+    for(let i=requests.length-1;i>=0&&delta<0;i--){const cut=Math.min(requests[i],-delta);requests[i]-=cut;delta+=cut;}
+  }
+  if (Math.abs(pcts.reduce((s,v)=>s+v,0)-100)<0.000001 && delta>0) {
+    const j=pcts.map((v,i)=>v>0?i:-1).reduce((a,b)=>Math.max(a,b),-1); if(j>=0)requests[j]+=delta;
+  }
+  let [phone, emergency, kit, extra]=requests;
+  const maxKit=S.settings.allocKitDone?0:remaining(goals.kit);
+  const redirected=Math.max(0,kit-maxKit);
+  kit=Math.min(kit,maxKit);
+  phone+=redirected;
+  const emCap=remaining(goals.emergency);
+  phone+=Math.max(0,emergency-emCap); emergency=Math.min(emergency,emCap);
+  phone=Math.min(phone,remaining(goals.phone));
+  const excluded=Object.values(goals).map(g=>g.id);
+  const extraGoal=S.goals.find(g=>g.id===extraId && !excluded.includes(g.id));
+  if (extra>0&&!extraGoal) return {error:'Choose an additional savings goal, or set its percentage to zero.'};
+  if(extraGoal)extra=Math.min(extra,remaining(extraGoal));
+  const rows=[{key:'business',goal:goals.business,amount:business},{key:'phone',goal:goals.phone,amount:phone},{key:'emergency',goal:goals.emergency,amount:emergency},{key:'kit',goal:goals.kit,amount:kit}];
+  if(extraGoal)rows.push({key:'extra',goal:extraGoal,amount:extra});
+  const total=rows.reduce((s,r)=>s+r.amount,0);
+  const spending=net-total, remainingPool=Math.max(0,B.poolNow-total);
+  const dailyAfter=Math.max(0,Math.min(remainingPool,Math.floor(Math.max(0,B.poolNow-total+B.spentToday)/B.days)-B.spentToday));
+  const dailyNeed=goalStats(S,goals.phone,today);
+  const targetLeft=Math.max(0,dailyNeed.remaining-phone);
+  const days=goals.phone.deadline?diffDays(today,goals.phone.deadline):0;
+  const required=goals.phone.target&&goals.phone.deadline?(days>0?Math.ceil(targetLeft/(days/30.4375)):targetLeft):null;
+  return {tithe,net,cap,base,netAfter,rows,total,spending,remainingPool,dailyAfter,redirected,required,shortfall:B.shortfall,obligations:B.reserved+B.manual+B.buffer,fundingMissing:B.fundingMissing};
+}
+
 function afford(S, today, price) {
   const B = budget(S, today);
   const dailyNow = Math.floor(Math.max(B.poolNow + B.spentToday, 0) / B.days);
@@ -386,6 +459,6 @@ function checkTxs(S, next, tx) {
 
 g.LU = { TZ, todayStr, nowTime, pD, addDays, diffDays, dow, dim, addMonths, weekStart, uid, DATE_RE, peso, parseMoney, INCOME_CATS, EXPENSE_CATS, TAGS, BLOCK_TYPES, WHEN,
   defaultState, validateState, hydrate, touch, idx, balances, essPart, discPart, tithesOwed, resolveDay, dayTotals, budget, afford, goalStats, periodStats, streak,
-  quickParse, makeTx, linkTx, autoLink, txFromPlan, checkTxs, isWork, titheEligible, titheFor, titheSummary };
+  quickParse, makeTx, linkTx, autoLink, txFromPlan, checkTxs, isWork, titheEligible, titheFor, titheSummary, ALLOC_PROFILES, ALLOC_DEFAULTS, allocProfile, allocRates, allocationGoals, allocPlan };
 if (typeof module !== 'undefined' && module.exports) module.exports = g.LU;
 })(typeof window !== 'undefined' ? window : globalThis);

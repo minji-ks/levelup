@@ -184,3 +184,26 @@ input:focus,textarea:focus,select:focus,button:focus-visible,summary:focus-visib
 .item-menu summary::-webkit-details-marker{display:none}
 .item-menu-pop{position:absolute;right:0;top:40px;z-index:6;display:flex;gap:5px;padding:6px;background:#fff;border:1px solid var(--line);box-shadow:0 5px 14px #60304720;border-radius:12px}
 .item-menu:not([open]) .item-menu-pop{display:none}
+
+/* V3 payday allocator — a compact, editable allocation sheet. */
+.payday-link{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;border-top:1px solid var(--line);background:transparent;color:var(--rose-d);font-size:13px;font-weight:650;padding:10px 0 6px;text-align:left}
+.payday-link span{font-size:20px;line-height:1}
+.payday-top{background:#f9e3ed;border:1px solid #efcfdf;color:var(--ink);border-radius:17px;padding:15px;margin-bottom:15px}
+.payday-big{font:500 35px/1.15 var(--serif);letter-spacing:-.5px;margin:5px 0}
+.alloc-pct{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:7px 0;font-size:13px;color:var(--ink)}
+.pct-input{display:flex;align-items:center;gap:5px;flex:none}
+.pct-input input{width:84px;min-height:42px;text-align:right;padding:8px;font-size:15px}
+.pct-input span{color:var(--mute);font-size:12px}
+.alloc-extra{padding:10px 0}
+.alloc-extra summary{margin:0}
+.alloc-preview{padding-top:12px;margin-bottom:12px}
+.alloc-breakdown{padding:12px;background:#fff;border:1px solid var(--line);border-radius:14px}
+.alloc-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;font-size:12.5px}
+.alloc-row strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.alloc-breakdown hr{margin:6px 0}
+.alloc-results{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.alloc-results div{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.alloc-results span{display:block;font-size:11px;color:var(--mute)}
+.alloc-results b{font:500 23px/1.3 var(--serif);display:block;overflow-wrap:anywhere}
+.alloc-safe{border-radius:12px;background:#eef5ed;color:#35654b;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;font-size:12px}
+.alloc-safe strong{white-space:nowrap;font-size:17px}

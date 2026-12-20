@@ -1,4 +1,4 @@
-LEVEL UP — v2
+LEVEL UP — v3
 December 2026
 
 UPDATE WITHOUT LOSING DATA
@@ -9,7 +9,7 @@ UPDATE WITHOUT LOSING DATA
    Import JSON and select the exported backup. Confirm replacement.
    Browsers may isolate localStorage between file paths/origins.
 4. If hosting, replace the site's files with the updated contents of this
-   levelup folder. Refresh while online; the service worker cache is v2.
+   levelup folder. Refresh while online; the service worker cache is v3.
 
 TITHES
 By default, 10% of every recorded income is now reserved automatically.
@@ -38,3 +38,36 @@ VALIDATION
 Core financial assertions and simulated UI flows passed.
 Real-device visual layout, install, and offline behavior have not been
 verified in this environment.
+
+PAYDAY ALLOCATOR (V3)
+After recording an income, review the Payday Allocator sheet. You can also use
+Home > Allocate income to revisit a recorded income you have not yet allocated.
+- Tithes are reserved on income as in V2; the allocator never reserves them again.
+- Enter La Galeria capital only when applicable. It's a protected goal transfer,
+  not an expense; when actually used, withdraw from the goal and record the cost.
+- Suggested percentages apply to money after tithes, one-time capital, and
+  current essential reserves. Suggested amounts are rounded to whole pesos
+  where practical. Income not transferred is not necessarily safe to spend.
+- Gift preset: roughly 55.56% iPhone, 11.11% emergency, 33.33% commuter kit.
+  Work preset: 33.33% iPhone, 11.11% emergency, remainder stays unallocated.
+  Allowance preset: no goal transfers by default. All percentages are editable.
+- The preview is optional. Confirm creates internal savings transfers, not
+  additional income. Undo a confirmed allocation using the immediate toast.
+- Set a funding date and record expenses accurately to protect upcoming needs.
+- Set custom presets and mark the commuter kit complete under Settings >
+  Payday allocation rules. The kit's contribution then redirects toward iPhone.
+- Already allocated income cannot be allocated twice. If previously allocated
+  manually, skip it. To change income with linked transfers, delete those
+  transfers first. Existing goals are reused by known ID/name when available.
+- Use the optional additional goal field to save toward any other existing goal.
+
+UPDATE: Level Up V3 uses the same localStorage key and JSON format. Backup first.
+Replace the files on the existing GitHub Pages repository and commit; do not
+unpublish. Wait for Actions to finish, then refresh while online. The service
+worker cache is now v3; after an older cached version, close/reopen and refresh
+again. Don't clear site storage without first exporting records.
+
+V3 validation: core calculations and simulated UI flows passed, including
+capital deduction, essential reserves, goal transfers, undo, duplicate
+prevention, and older backup migration. Real-phone visual/PWA install testing
+has not been performed.

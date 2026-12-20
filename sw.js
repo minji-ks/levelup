@@ -1,5 +1,5 @@
 /* Level Up service worker. Bump CACHE_VERSION whenever any app file changes. */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE = 'levelup-' + CACHE_VERSION;
 const ASSETS = ['./', './index.html', './styles.css', './core.js', './app.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
