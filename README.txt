@@ -1,4 +1,4 @@
-LEVEL UP — v3
+LEVEL UP — v4
 December 2026
 
 UPDATE WITHOUT LOSING DATA
@@ -9,7 +9,7 @@ UPDATE WITHOUT LOSING DATA
    Import JSON and select the exported backup. Confirm replacement.
    Browsers may isolate localStorage between file paths/origins.
 4. If hosting, replace the site's files with the updated contents of this
-   levelup folder. Refresh while online; the service worker cache is v3.
+   levelup folder. Refresh while online; the service worker cache is v4.
 
 TITHES
 By default, 10% of every recorded income is now reserved automatically.
@@ -71,3 +71,39 @@ V3 validation: core calculations and simulated UI flows passed, including
 capital deduction, essential reserves, goal transfers, undo, duplicate
 prevention, and older backup migration. Real-phone visual/PWA install testing
 has not been performed.
+
+DAILY SAVINGS PLAN (V4)
+The Home screen now says exactly how much to set aside for each savings goal
+TODAY. It also shows how much is safe to spend after those suggested savings.
+Set the next expected funding date to get a recommendation. Without a date,
+the app still displays a one-day estimate but does not suggest a new transfer.
+
+Default daily split: 40% toward iPhone, 10% toward emergency savings, remainder
+available for discretionary spending. The phone portion is capped at the pace
+needed for the deadline and remaining goal balance. Change these percentages
+via Home > Adjust split or Settings > Daily savings split. You can add a
+commuter kit or another existing goal. These defaults are illustrative.
+
+Daily savings suggestions use actual unprotected cash only, after scheduled
+essential obligations, unpaid tithes, reserve/buffer, and existing goal funds.
+They account for money already saved today, including payday allocations.
+The same daily-plan deposits are not suggested repeatedly. If there is a
+shortfall, the app recommends no additional savings until funds are available.
+A daily suggestion is not a transfer until you tap "Set aside ... now".
+Transfers stay in Level Up's protected funds; no bank transfer is performed.
+The iPhone deadline pace is also shown so you can see if today's affordable
+amount covers the target.
+
+UPDATE V4
+Export JSON first. Upload all files in this folder to the EXISTING GitHub Pages
+repo root and commit. Note the new versioned files core-v4.js, app-v4.js,
+styles-v4.css; the updated index references these. Wait for Actions to finish.
+After refresh you should see a tiny "v4" beside the Level Up wordmark. If still
+showing the old page, refresh online again; older cached pages can take an
+extra load. Do not clear site storage without a backup. Service worker v4
+uses network-first HTML and versioned app assets. All current data remains
+compatible with previous backups.
+
+Validation: V3 regression tests, core daily savings math and simulated UI
+interactions passed. Actual mobile appearance and PWA installation/offline
+behavior have not been tested on a physical device.
